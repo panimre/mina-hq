@@ -1,0 +1,2127 @@
+
+import { configured, sb, currentUser, signIn, signOut, sendReset, setPassword, loadDoc, saveDoc } from "./db.js";
+import { mountSections, sectionRoutes, dashboardSectionsCard } from "./sections.js";
+import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
+
+
+  const LEGACY_KEY = "ermina-2027-vision-hub-v1";
+  let CACHE_KEY = "mina-hq-vision-cache";
+  const MONTHS = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+  ];
+  const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const CATEGORIES = [
+    "Career & Learning",
+    "Made by Mina",
+    "Money & Savings",
+    "Home",
+    "Wellness",
+    "Relationships",
+    "Travel"
+  ];
+  const EVENT_CATEGORIES = [...CATEGORIES, "Personal"];
+  const TODAY = new Date();
+  const RANGE_START_YEAR = TODAY.getFullYear();
+  const RANGE_END_YEAR = Math.max(TODAY.getFullYear() + 1, 2027);
+  const RANGE_START = new Date(RANGE_START_YEAR, 0, 1, 12);
+  const RANGE_END = new Date(RANGE_END_YEAR, 11, 31, 12);
+  const RANGE_START_KEY = `${RANGE_START_YEAR}-01-01`;
+  const RANGE_END_KEY = `${RANGE_END_YEAR}-12-31`;
+  const SPRINT_PHASES = {
+    foundation: { day: 30, range: "Days 1–30", title: "Foundation", prompt: "Clarify the outcomes, build the routines, and make starting easy." },
+    momentum: { day: 60, range: "Days 31–60", title: "Momentum", prompt: "Repeat what works, remove friction, and complete visible milestones." },
+    mastery: { day: 90, range: "Days 61–90", title: "Mastery", prompt: "Finish strong, measure the change, and carry the lessons forward." }
+  };
+
+  const categoryMeta = {
+    "Career & Learning": { icon: "✧", route: "career", short: "Career" },
+    "Made by Mina": { icon: "◆", route: "business", short: "Business" },
+    "Money & Savings": { icon: "◈", route: "money", short: "Money" },
+    "Home": { icon: "⌂", route: "home", short: "Home" },
+    "Wellness": { icon: "☼", route: "wellness", short: "Wellness" },
+    "Relationships": { icon: "♥", route: "relationships", short: "Relationships" },
+    "Travel": { icon: "✈", route: "travel", short: "Travel" }
+  };
+
+  const starterData = {
+    version: 1,
+    profile: {
+      name: "Ermina",
+      year: 2027,
+      theme: "Expansion",
+      affirmation: "I can build a bigger life without abandoning my peace.",
+      visionStatement: "Lead with purpose, grow what I own, protect my well-being, and make room for a life that feels good while I am living it."
+    },
+    settings: {
+      currency: "USD",
+      theme: "sage",
+      calm: false
+    },
+    goals: [
+      {
+        id: "goal-leadership",
+        title: "Step into district leadership or an assistant principal role",
+        category: "Career & Learning",
+        why: "Expand my impact and move into the level of leadership I have been preparing for.",
+        deadline: "2027-12-15",
+        measure: "Accept a leadership role or reach the final interview stage",
+        nextAction: "Refresh my leadership portfolio and target application materials",
+        progress: 10,
+        status: "active"
+      },
+      {
+        id: "goal-certification",
+        title: "Renew my Florida educator certification",
+        category: "Career & Learning",
+        why: "Keep every professional option open and protect the credentials behind my next move.",
+        deadline: "2027-06-30",
+        measure: "Renewal approved and documented",
+        nextAction: "Confirm requirements, credits, fees, and submission dates",
+        progress: 20,
+        status: "active"
+      },
+      {
+        id: "goal-coursera",
+        title: "Complete four professional certificates",
+        category: "Career & Learning",
+        why: "Build skills that support district leadership, training, and educational innovation.",
+        deadline: "2027-12-31",
+        measure: "Four certificates completed",
+        nextAction: "Choose certificate number one and block the first study session",
+        progress: 0,
+        status: "active"
+      },
+      {
+        id: "goal-business",
+        title: "Grow Made by Mina to $2,000 in monthly revenue",
+        category: "Made by Mina",
+        why: "Turn my creativity into reliable income and a business that can scale without draining me.",
+        deadline: "2027-10-31",
+        measure: "$2,000 revenue in one month",
+        nextAction: "Publish the first 20 Etsy listings and set a repeatable production schedule",
+        progress: 15,
+        status: "active"
+      },
+      {
+        id: "goal-savings",
+        title: "Build $10,000 in savings",
+        category: "Money & Savings",
+        why: "Create breathing room for opportunities, home needs, and real rest.",
+        deadline: "2027-12-31",
+        measure: "$10,000 saved",
+        nextAction: "Set the monthly savings amount and automate the first transfer",
+        progress: 0,
+        status: "active"
+      },
+      {
+        id: "goal-home",
+        title: "Finish home renovations and prepare the rental space",
+        category: "Home",
+        why: "Make the home work better for me now while creating future income.",
+        deadline: "2027-08-31",
+        measure: "Renovations complete and rental space tenant-ready",
+        nextAction: "List the remaining work room by room with cost and priority",
+        progress: 10,
+        status: "active"
+      },
+      {
+        id: "goal-selfcare",
+        title: "Schedule self-care twice every month",
+        category: "Wellness",
+        why: "Treat restoration as part of the plan instead of something I earn after exhaustion.",
+        deadline: "2027-12-31",
+        measure: "24 self-care appointments or activities completed",
+        nextAction: "Choose and schedule January's two self-care dates",
+        progress: 0,
+        status: "active"
+      },
+      {
+        id: "goal-relationships",
+        title: "Plan one meaningful relationship activity each month",
+        category: "Relationships",
+        why: "Keep the people I love connected to the life I am building.",
+        deadline: "2027-12-31",
+        measure: "12 intentional activities completed",
+        nextAction: "Choose January's person, activity, and date",
+        progress: 0,
+        status: "active"
+      },
+      {
+        id: "goal-travel",
+        title: "Take two trips, including one new destination",
+        category: "Travel",
+        why: "Make space for joy, discovery, and memories outside my normal routine.",
+        deadline: "2027-11-30",
+        measure: "Two trips completed and one new place visited",
+        nextAction: "Shortlist three possible destinations and estimate each budget",
+        progress: 0,
+        status: "active"
+      },
+      {
+        id: "goal-journal",
+        title: "Journal three times each week",
+        category: "Wellness",
+        why: "Stay connected to what I feel, what I need, and what is changing.",
+        deadline: "2027-12-31",
+        measure: "Three entries in a typical week",
+        nextAction: "Choose three low-pressure journal windows for the first week",
+        progress: 0,
+        status: "active"
+      }
+    ],
+    ninetyDay: {
+      cycleName: "Q1: Build the Foundation",
+      startDate: "2027-01-04",
+      vision: "Create visible momentum in leadership, Made by Mina, money, home, and wellness without abandoning my peace.",
+      why: "A focused 90-day season will turn the year's biggest intentions into repeatable systems and measurable progress.",
+      reward: "Plan a restorative weekend or special experience that feels like celebration, not recovery.",
+      accountability: "Complete a 20-minute Sunday review: celebrate the win, update the numbers, and choose the next three moves.",
+      phases: {
+        foundation: {
+          focus: "Choose the few outcomes that matter most and build a calm structure around them.",
+          milestone: "My top three outcomes, starting numbers, and weekly focus blocks are clearly defined.",
+          success: "I know what I am pursuing, when I will work on it, and how progress will be measured.",
+          actions: [
+            { id: "sprint-f-1", title: "Choose the three outcomes that will define this cycle", done: false },
+            { id: "sprint-f-2", title: "Schedule three recurring weekly focus blocks", done: false },
+            { id: "sprint-f-3", title: "Record starting numbers for business, savings, and learning", done: false },
+            { id: "sprint-f-4", title: "Place every first milestone and review date on the calendar", done: false }
+          ]
+        },
+        momentum: {
+          focus: "Turn the new structure into consistency and complete the first meaningful milestones.",
+          milestone: "At least one major goal has a visible result and the core weekly rhythm feels repeatable.",
+          success: "I am moving from planning into proof through completed work, updated numbers, and fewer bottlenecks.",
+          actions: [
+            { id: "sprint-m-1", title: "Complete the first meaningful professional or business milestone", done: false },
+            { id: "sprint-m-2", title: "Review progress data and adjust the weekly plan", done: false },
+            { id: "sprint-m-3", title: "Remove one repeated obstacle from the routine", done: false },
+            { id: "sprint-m-4", title: "Protect the savings, self-care, and relationship commitments", done: false }
+          ]
+        },
+        mastery: {
+          focus: "Close the priority outcomes, document the lessons, and prepare the next focused season.",
+          milestone: "The cycle ends with completed outcomes, a clear review, and a thoughtful next step.",
+          success: "I can name what changed, what worked, what needs to stop, and what deserves another 90 days.",
+          actions: [
+            { id: "sprint-x-1", title: "Finish or intentionally close the highest-priority outcome", done: false },
+            { id: "sprint-x-2", title: "Compare final results with the original success measures", done: false },
+            { id: "sprint-x-3", title: "Record the strongest lesson and the system worth keeping", done: false },
+            { id: "sprint-x-4", title: "Celebrate the cycle and choose the next 90-day focus", done: false }
+          ]
+        }
+      },
+      weeks: [
+        { id: "sprint-week-1", focus: "Choose the top three outcomes", win: "", done: false },
+        { id: "sprint-week-2", focus: "Build routines and calendar blocks", win: "", done: false },
+        { id: "sprint-week-3", focus: "Take the first visible action", win: "", done: false },
+        { id: "sprint-week-4", focus: "Review the foundation and adjust", win: "", done: false },
+        { id: "sprint-week-5", focus: "Deepen consistency", win: "", done: false },
+        { id: "sprint-week-6", focus: "Complete one meaningful milestone", win: "", done: false },
+        { id: "sprint-week-7", focus: "Remove a repeated bottleneck", win: "", done: false },
+        { id: "sprint-week-8", focus: "Review momentum and recalibrate", win: "", done: false },
+        { id: "sprint-week-9", focus: "Finish the hardest priority", win: "", done: false },
+        { id: "sprint-week-10", focus: "Measure what changed", win: "", done: false },
+        { id: "sprint-week-11", focus: "Close loose ends", win: "", done: false },
+        { id: "sprint-week-12", focus: "Celebrate, reflect, and choose what comes next", win: "", done: false }
+      ]
+    },
+    events: [],
+    funds: [
+      { id: "fund-peace", name: "Peace-of-mind savings", target: 5000, saved: 0, deadline: "2027-12-31", priority: "High" },
+      { id: "fund-business", name: "Made by Mina growth", target: 3000, saved: 0, deadline: "2027-10-31", priority: "Medium" },
+      { id: "fund-travel", name: "Travel and joy", target: 2000, saved: 0, deadline: "2027-11-30", priority: "Medium" }
+    ],
+    vision: {
+      "Career & Learning": { icon: "✧", title: "Lead at the next level", intention: "Move into district or school leadership while protecting the parts of education that matter most to me." },
+      "Made by Mina": { icon: "◆", title: "Create profitable consistency", intention: "Build a dependable product rhythm, grow the Etsy shop, and reach $2,000 in monthly revenue." },
+      "Money & Savings": { icon: "◈", title: "Choose financial breathing room", intention: "Save $10,000 and make decisions from stability instead of urgency." },
+      "Home": { icon: "⌂", title: "Make home support the future", intention: "Complete the renovations and prepare a comfortable, income-producing rental space." },
+      "Wellness": { icon: "☼", title: "Protect the woman doing the work", intention: "Practice consistent self-care, journal often, and make rest part of the system." },
+      "Relationships": { icon: "♥", title: "Stay connected on purpose", intention: "Create one meaningful shared experience every month." },
+      "Travel": { icon: "✈", title: "Go somewhere new", intention: "Take two trips, try one new destination, and make memories that feel expansive." }
+    },
+    milestones: {
+      career: [
+        { id: "career-1", title: "Refresh leadership portfolio", done: false },
+        { id: "career-2", title: "Renew educator certification", done: false },
+        { id: "career-3", title: "Complete certificate 1 of 4", done: false },
+        { id: "career-4", title: "Submit first targeted leadership application", done: false }
+      ],
+      business: [
+        { id: "business-1", title: "Publish 20 strong Etsy listings", done: false },
+        { id: "business-2", title: "Finalize VIPierre card, keychain, and badge reel", done: false },
+        { id: "business-3", title: "Create a weekly production rhythm", done: false },
+        { id: "business-4", title: "Reach the first $1,000 month", done: false }
+      ],
+      home: [
+        { id: "home-1", title: "Create the room-by-room renovation list", done: false },
+        { id: "home-2", title: "Set the materials and labor budget", done: false },
+        { id: "home-3", title: "Complete the highest-priority repairs", done: false },
+        { id: "home-4", title: "Prepare the rental space for a tenant", done: false }
+      ],
+      wellness: [
+        { id: "wellness-1", title: "Schedule January's two self-care dates", done: false },
+        { id: "wellness-2", title: "Choose three weekly journal windows", done: false },
+        { id: "wellness-3", title: "Create a low-energy version of each core habit", done: false },
+        { id: "wellness-4", title: "Protect one reset block each week", done: false }
+      ],
+      relationships: [
+        { id: "relationships-1", title: "Plan January's connection activity", done: false },
+        { id: "relationships-2", title: "Create a list of easy, meaningful activities", done: false },
+        { id: "relationships-3", title: "Celebrate an important person intentionally", done: false },
+        { id: "relationships-4", title: "Complete six monthly connection dates", done: false }
+      ],
+      travel: [
+        { id: "travel-1", title: "Choose three destination options", done: false },
+        { id: "travel-2", title: "Set the travel budget", done: false },
+        { id: "travel-3", title: "Book trip one", done: false },
+        { id: "travel-4", title: "Visit one destination that is new to me", done: false }
+      ]
+    },
+    habits: [
+      { id: "habit-journal", name: "Journal", target: "3 times this week", mini: "Write three honest sentences", checks: [false, false, false, false, false, false, false] },
+      { id: "habit-business", name: "Made by Mina focus block", target: "3 times this week", mini: "Spend 10 minutes on one product", checks: [false, false, false, false, false, false, false] },
+      { id: "habit-reset", name: "Reset the space", target: "4 times this week", mini: "Put away five things", checks: [false, false, false, false, false, false, false] },
+      { id: "habit-rest", name: "Intentional rest", target: "2 times this week", mini: "Take 15 minutes without a task", checks: [false, false, false, false, false, false, false] }
+    ],
+    reflections: {
+      monthly: {},
+      quarterly: {
+        Q1: { win: "", lesson: "", next: "" },
+        Q2: { win: "", lesson: "", next: "" },
+        Q3: { win: "", lesson: "", next: "" },
+        Q4: { win: "", lesson: "", next: "" }
+      },
+      review: { proud: "", changed: "", released: "", carried: "" }
+    },
+    quarters: {
+      Q1: [
+        { id: "q1-1", title: "Launch a consistent Made by Mina listing rhythm", done: false },
+        { id: "q1-2", title: "Choose and begin the first certificate", done: false },
+        { id: "q1-3", title: "Complete the home renovation scope and budget", done: false }
+      ],
+      Q2: [
+        { id: "q2-1", title: "Submit educator certification renewal", done: false },
+        { id: "q2-2", title: "Complete certificate 2 of 4", done: false },
+        { id: "q2-3", title: "Reach a steady $1,000 Made by Mina month", done: false }
+      ],
+      Q3: [
+        { id: "q3-1", title: "Finish priority home renovations", done: false },
+        { id: "q3-2", title: "Take or book the first trip", done: false },
+        { id: "q3-3", title: "Apply for targeted leadership roles", done: false }
+      ],
+      Q4: [
+        { id: "q4-1", title: "Reach a $2,000 Made by Mina month", done: false },
+        { id: "q4-2", title: "Complete certificates 3 and 4", done: false },
+        { id: "q4-3", title: "Reach the $10,000 savings target", done: false }
+      ]
+    }
+  };
+
+  const app = document.getElementById("app");
+  const modalBackdrop = document.getElementById("modal-backdrop");
+  const modalForm = document.getElementById("modal-form");
+  const modalTitle = document.getElementById("modal-title");
+  const modalKicker = document.getElementById("modal-kicker");
+  const toast = document.getElementById("toast");
+  const sidebar = document.getElementById("sidebar");
+  const sidebarOverlay = document.getElementById("sidebar-overlay");
+  const backupFile = document.getElementById("backup-file");
+  const saveStatus = document.getElementById("save-status");
+
+  let state = clone(starterData);
+  let currentUserId = null;
+  let currentRoute = validRoute(location.hash.slice(1)) ? location.hash.slice(1) : "dashboard";
+  let goalFilter = "All";
+  let selectedMonth = "January";
+  let calendarYear = TODAY.getFullYear();
+  let calendarMonth = TODAY.getMonth();
+  let calendarView = "month";
+  let calendarFilter = "All";
+  let calendarAgendaDate = "";
+  let activeModalSubmit = null;
+  let lastFocused = null;
+  let toastTimer = null;
+
+  function clone(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  function readCache(key = CACHE_KEY) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key));
+      if (saved && Array.isArray(saved.goals) && Array.isArray(saved.habits)) {
+        return mergeDefaults(saved);
+      }
+    } catch (error) {
+      console.warn("Could not read saved data", error);
+    }
+    return null;
+  }
+
+  function mergeDefaults(saved) {
+    const base = clone(starterData);
+    const savedSprint = saved.ninetyDay || {};
+    const sprintPhases = Object.fromEntries(Object.keys(SPRINT_PHASES).map(key => {
+      const basePhase = base.ninetyDay.phases[key];
+      const savedPhase = savedSprint.phases?.[key] || {};
+      return [key, {
+        ...basePhase,
+        ...savedPhase,
+        actions: Array.isArray(savedPhase.actions) ? savedPhase.actions : basePhase.actions
+      }];
+    }));
+    const sprintWeeks = base.ninetyDay.weeks.map((week, index) => ({
+      ...week,
+      ...(savedSprint.weeks?.[index] || {})
+    }));
+    return {
+      ...base,
+      ...saved,
+      profile: { ...base.profile, ...(saved.profile || {}) },
+      settings: { ...base.settings, ...(saved.settings || {}) },
+      events: Array.isArray(saved.events) ? saved.events : base.events,
+      ninetyDay: {
+        ...base.ninetyDay,
+        ...savedSprint,
+        phases: sprintPhases,
+        weeks: sprintWeeks
+      },
+      vision: { ...base.vision, ...(saved.vision || {}) },
+      milestones: { ...base.milestones, ...(saved.milestones || {}) },
+      reflections: {
+        ...base.reflections,
+        ...(saved.reflections || {}),
+        monthly: { ...base.reflections.monthly, ...(saved.reflections?.monthly || {}) },
+        quarterly: { ...base.reflections.quarterly, ...(saved.reflections?.quarterly || {}) },
+        review: { ...base.reflections.review, ...(saved.reflections?.review || {}) }
+      },
+      quarters: { ...base.quarters, ...(saved.quarters || {}) }
+    };
+  }
+
+  // ---- Saving: instant copy on this device, then synced to your private database ----
+  let syncTimer = null;
+  let retryTimer = null;
+  let syncing = false;
+  let syncAgain = false;
+  let dirty = false;
+  let remoteUpdatedAt = "";
+
+  function setStatus(kind) {
+    const text = { synced: "Synced", saving: "Saving…", offline: "Offline · saved on this device, will sync" }[kind] || kind;
+    saveStatus.innerHTML = `<span class="dot-${kind}"></span> ${e(text)}`;
+  }
+
+  function writeCache() {
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify(state)); } catch (error) { /* storage full or blocked */ }
+  }
+
+  function scheduleSync() {
+    dirty = true;
+    setStatus("saving");
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(pushNow, 700);
+  }
+
+  async function pushNow() {
+    if (syncing) { syncAgain = true; return; }
+    syncing = true;
+    dirty = false;
+    clearTimeout(retryTimer);
+    try {
+      remoteUpdatedAt = await saveDoc("vision", state);
+      setStatus(dirty ? "saving" : "synced");
+    } catch (error) {
+      dirty = true;
+      if (String(error?.message || "").includes("Signed out")) { showAuth("You were signed out. Sign in again to keep syncing."); }
+      else { setStatus("offline"); retryTimer = setTimeout(pushNow, 15000); }
+    } finally {
+      syncing = false;
+      if (syncAgain) { syncAgain = false; pushNow(); }
+    }
+  }
+
+  function saveData(message = "Saved") {
+    writeCache();
+    scheduleSync();
+    if (message) showToast(message);
+  }
+
+  function showToast(message) {
+    toast.textContent = message;
+    toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove("show"), 2400);
+  }
+
+  function e(value) {
+    return String(value ?? "")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#039;");
+  }
+
+  function uid(prefix) {
+    return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  function validRoute(route) {
+    return ["dashboard", "vision", "goals", "ninety", "calendar", "money", "career", "business", "home", "wellness", "relationships", "travel", "habits", "monthly", "quarterly", "review", "settings", ...Object.keys(sectionRoutes)].includes(route);
+  }
+
+  function navigate(route) {
+    if (!validRoute(route)) route = "dashboard";
+    currentRoute = route;
+    if (location.hash !== `#${route}`) history.pushState(null, "", `#${route}`);
+    render();
+    closeSidebar();
+    document.getElementById("main-content").focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function setTheme() {
+    document.body.classList.remove("theme-berry", "theme-ocean", "calm-mode");
+    if (state.settings.theme === "berry") document.body.classList.add("theme-berry");
+    if (state.settings.theme === "ocean") document.body.classList.add("theme-ocean");
+    if (state.settings.calm) document.body.classList.add("calm-mode");
+    const calmButton = document.getElementById("calm-toggle");
+    calmButton?.setAttribute("aria-pressed", String(Boolean(state.settings.calm)));
+  }
+
+  function money(value) {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: state.settings.currency || "USD",
+      maximumFractionDigits: 0
+    }).format(Number(value) || 0);
+  }
+
+  function formatDate(value) {
+    if (!value) return "No deadline";
+    const date = new Date(`${value}T12:00:00`);
+    return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(date);
+  }
+
+  function parseDateKey(value) {
+    const [year, month, day] = String(value || "").split("-").map(Number);
+    return new Date(year || 2027, (month || 1) - 1, day || 1, 12);
+  }
+
+  function toDateKey(date) {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  }
+
+  function categoryClass(category) {
+    const classes = {
+      "Career & Learning": "career",
+      "Made by Mina": "business",
+      "Money & Savings": "money",
+      "Home": "home",
+      "Wellness": "wellness",
+      "Relationships": "relationships",
+      "Travel": "travel",
+      "Personal": "personal"
+    };
+    return classes[category] || "personal";
+  }
+
+  function expandCalendarEvent(event) {
+    if (!event?.date) return [];
+    const start = parseDateKey(event.date);
+    const endOfYear = RANGE_END;
+    const occurrences = [];
+    const addOccurrence = date => {
+      if (date < RANGE_START || date > RANGE_END) return;
+      const occurrenceDate = toDateKey(date);
+      occurrences.push({ ...event, occurrenceDate, source: "custom", occurrenceId: `${event.id}-${occurrenceDate}` });
+    };
+
+    if (event.recurrence === "weekly") {
+      const cursor = new Date(start);
+      while (cursor <= endOfYear) {
+        addOccurrence(cursor);
+        cursor.setDate(cursor.getDate() + 7);
+      }
+    } else if (event.recurrence === "monthly") {
+      const day = start.getDate();
+      for (let y = start.getFullYear(), m = start.getMonth(); y < RANGE_END_YEAR || (y === RANGE_END_YEAR && m < 12);) {
+        const lastDay = new Date(y, m + 1, 0, 12).getDate();
+        addOccurrence(new Date(y, m, Math.min(day, lastDay), 12));
+        m += 1;
+        if (m > 11) { m = 0; y += 1; }
+      }
+    } else {
+      addOccurrence(start);
+    }
+    return occurrences;
+  }
+
+  function getCalendarEvents() {
+    const goalEvents = state.goals
+      .filter(goal => goal.deadline)
+      .map(goal => ({
+        id: `deadline-${goal.id}`,
+        goalId: goal.id,
+        title: goal.title,
+        date: goal.deadline,
+        occurrenceDate: goal.deadline,
+        category: goal.category,
+        notes: goal.nextAction,
+        source: "goal",
+        completed: goal.status === "complete" || Number(goal.progress) >= 100,
+        occurrenceId: `deadline-${goal.id}`
+      }));
+    const customEvents = (state.events || []).flatMap(expandCalendarEvent);
+    return [...goalEvents, ...customEvents]
+      .filter(event => event.occurrenceDate && event.occurrenceDate >= RANGE_START_KEY && event.occurrenceDate <= RANGE_END_KEY)
+      .sort((a, b) => a.occurrenceDate.localeCompare(b.occurrenceDate) || String(a.time || "").localeCompare(String(b.time || "")));
+  }
+
+  function visibleCalendarEvents() {
+    const events = getCalendarEvents();
+    return calendarFilter === "All" ? events : events.filter(event => event.category === calendarFilter);
+  }
+
+  function compactEventDate(value) {
+    return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(parseDateKey(value));
+  }
+
+  function addDaysKey(value, amount) {
+    const date = parseDateKey(value);
+    date.setDate(date.getDate() + Number(amount || 0));
+    return toDateKey(date);
+  }
+
+  function sprintStats() {
+    const sprint = state.ninetyDay;
+    const phaseProgress = {};
+    let actionTotal = 0;
+    let actionDone = 0;
+
+    Object.keys(SPRINT_PHASES).forEach(key => {
+      const actions = sprint.phases[key].actions || [];
+      const done = actions.filter(action => action.done).length;
+      actionTotal += actions.length;
+      actionDone += done;
+      phaseProgress[key] = actions.length ? Math.round((done / actions.length) * 100) : 0;
+    });
+
+    const weeksDone = sprint.weeks.filter(week => week.done).length;
+    const totalItems = actionTotal + sprint.weeks.length;
+    const completedItems = actionDone + weeksDone;
+    const overall = totalItems ? Math.round((completedItems / totalItems) * 100) : 0;
+    const start = parseDateKey(sprint.startDate);
+    const today = new Date();
+    today.setHours(12, 0, 0, 0);
+    const rawDay = Math.floor((today - start) / 86400000) + 1;
+    const day = Math.max(0, Math.min(90, rawDay));
+    const currentKey = rawDay > 60 ? "mastery" : rawDay > 30 ? "momentum" : "foundation";
+    const status = rawDay < 1 ? `Starts ${formatDate(sprint.startDate)}` : rawDay > 90 ? "Cycle complete" : `Day ${rawDay} of 90`;
+
+    return {
+      overall,
+      actionTotal,
+      actionDone,
+      weeksDone,
+      phaseProgress,
+      currentKey,
+      day,
+      daysRemaining: rawDay < 1 ? 90 : Math.max(0, 90 - rawDay),
+      status,
+      endDate: addDaysKey(sprint.startDate, 89)
+    };
+  }
+
+  // A fund linked to the Money section's Savings account shows that balance.
+  function fundSaved(fund) {
+    const linked = fund ? linkedSaved(fund.id) : null;
+    return linked === null ? Number(fund?.saved || 0) : linked;
+  }
+
+  function progressBar(value) {
+    const safe = Math.max(0, Math.min(100, Number(value) || 0));
+    return `<div class="progress-track" aria-label="${safe}% complete"><div class="progress-fill" style="width:${safe}%"></div></div>`;
+  }
+
+  function pageIntro(kicker, title, subtitle, action = "") {
+    return `
+      <header class="page-intro">
+        <div>
+          <p class="section-kicker">${e(kicker)}</p>
+          <h2 class="page-title">${title}</h2>
+          <p class="page-subtitle">${e(subtitle)}</p>
+        </div>
+        ${action}
+      </header>`;
+  }
+
+  function categoryProgress(category) {
+    const goals = state.goals.filter(goal => goal.category === category);
+    if (!goals.length) return 0;
+    return Math.round(goals.reduce((total, goal) => total + Number(goal.progress || 0), 0) / goals.length);
+  }
+
+  function render() {
+    setTheme();
+    document.querySelectorAll(".nav-item").forEach(button => {
+      button.classList.toggle("active", button.dataset.route === currentRoute);
+    });
+
+    const routes = {
+      dashboard: renderDashboard,
+      vision: renderVision,
+      goals: renderGoals,
+      ninety: renderNinetyDay,
+      calendar: renderCalendar,
+      career: () => renderFocusPage("career"),
+      business: () => renderFocusPage("business"),
+      home: () => renderFocusPage("home"),
+      wellness: () => renderFocusPage("wellness"),
+      relationships: () => renderFocusPage("relationships"),
+      travel: () => renderFocusPage("travel"),
+      habits: renderHabits,
+      monthly: renderMonthly,
+      quarterly: renderQuarterly,
+      review: renderReview,
+      settings: renderSettings,
+      ...sectionRoutes
+    };
+    app.innerHTML = (routes[currentRoute] || renderDashboard)();
+  }
+
+  function legacyFound() {
+    const legacy = readCache(LEGACY_KEY);
+    return Boolean(legacy && !state.meta?.imported);
+  }
+
+  function importBanner() {
+    if (state.meta?.imported || state.meta?.bannerDismissed) return "";
+    return `
+      <section class="import-banner">
+        <div><p class="section-kicker">WELCOME TO MINA HQ</p><h3 class="card-title">Bring over your Vision Hub data</h3><p class="card-subtitle">You're seeing the starter plan. In your Vision Hub file, tap Settings & Backup → Export backup, then choose that file here.</p></div>
+        <div class="inline-actions">
+          <button class="btn btn-primary btn-small" data-action="import-backup" type="button">↑ Choose backup file</button>
+          ${legacyFound() ? `<button class="btn btn-soft btn-small" data-action="use-legacy" type="button">Use data found in this browser</button>` : ""}
+          <button class="btn btn-secondary btn-small" data-action="dismiss-banner" type="button">Keep the starter plan</button>
+        </div>
+      </section>`;
+  }
+
+  function renderDashboard() {
+    const completed = state.goals.filter(goal => goal.status === "complete" || Number(goal.progress) >= 100).length;
+    const saved = state.funds.reduce((total, fund) => total + fundSaved(fund), 0);
+    const target = state.funds.reduce((total, fund) => total + Number(fund.target || 0), 0);
+    const checkIns = state.habits.reduce((total, habit) => total + habit.checks.filter(Boolean).length, 0);
+    const nextGoals = [...state.goals]
+      .filter(goal => goal.status !== "complete" && Number(goal.progress) < 100)
+      .sort((a, b) => String(a.deadline).localeCompare(String(b.deadline)))
+      .slice(0, 4);
+    const nextMilestone = nextGoals[0];
+    const today = new Date();
+    const calendarStart = toDateKey(today);
+    const upcomingEvents = getCalendarEvents().filter(event => event.occurrenceDate >= calendarStart).slice(0, 5);
+    const sprint = sprintStats();
+
+    const pulse = CATEGORIES.map(category => {
+      const meta = categoryMeta[category];
+      const progress = categoryProgress(category);
+      return `
+        <div>
+          <div class="progress-label"><span>${meta.icon} ${e(meta.short)}</span><span>${progress}%</span></div>
+          ${progressBar(progress)}
+        </div>`;
+    }).join("");
+
+    const nextItems = nextGoals.map(goal => {
+      const meta = categoryMeta[goal.category] || { icon: "◎" };
+      return `
+        <article class="next-item">
+          <div class="next-icon">${meta.icon}</div>
+          <div><h4>${e(goal.title)}</h4><p>${e(goal.nextAction)}</p></div>
+          <span class="date-chip">${e(formatDate(goal.deadline).replace(", 2027", ""))}</span>
+        </article>`;
+    }).join("");
+    const upcomingItems = upcomingEvents.map(event => `
+      <article class="upcoming-item">
+        <div class="upcoming-date"><strong>${e(parseDateKey(event.occurrenceDate).getDate())}</strong><span>${e(MONTHS[parseDateKey(event.occurrenceDate).getMonth()].slice(0, 3))}</span></div>
+        <span class="event-dot cat-${categoryClass(event.category)}" aria-hidden="true"></span>
+        <div><h4>${e(event.title)}</h4><p>${event.source === "goal" ? "Goal deadline" : e(event.time ? `${event.time} · ${event.category}` : event.category)}</p></div>
+      </article>`).join("");
+
+    return `
+      <section class="page">
+        <div class="hero">
+          <div class="hero-copy">
+            <p class="section-kicker">THE YEAR STARTS WITH YOU</p>
+            <h2>Build 2027 around the life <em>you actually want.</em></h2>
+            <p>Career, business, money, home, wellness, relationships, and joy. One calm place to turn your big vision into the next doable move.</p>
+            <div class="button-row">
+              <button class="btn btn-primary" data-route="vision" type="button">♡ Open your vision</button>
+              <button class="btn btn-secondary" data-action="add-goal" type="button">＋ Add a goal</button>
+            </div>
+          </div>
+          <div class="hero-seal">Dream it.<br />Plan it.<br />Live it.</div>
+        </div>
+
+        ${importBanner()}
+        ${dashboardSectionsCard()}
+
+        <div class="metric-grid">
+          <article class="metric-card"><p class="metric-label">Goals in motion</p><p class="metric-value">${completed}/${state.goals.length}</p><p class="metric-detail">${completed} complete · ${state.goals.length - completed} still growing</p></article>
+          <article class="metric-card"><p class="metric-label">Savings funded</p><p class="metric-value">${e(money(saved))}</p><p class="metric-detail">${e(money(Math.max(0, target - saved)))} remaining toward your funds</p></article>
+          <article class="metric-card"><p class="metric-label">Habit check-ins</p><p class="metric-value">${checkIns}</p><p class="metric-detail">This week's moments of showing up</p></article>
+          <article class="metric-card"><p class="metric-label">Next milestone</p><p class="metric-value">${nextMilestone ? e(formatDate(nextMilestone.deadline).split(",")[0]) : "Done"}</p><p class="metric-detail">${nextMilestone ? e(nextMilestone.title) : "Every current goal is complete"}</p></article>
+        </div>
+
+        <div class="dashboard-grid">
+          <section class="content-card">
+            <div class="card-header">
+              <div><p class="section-kicker">NEXT BEST MOVES</p><h3 class="card-title">One thing at a time</h3></div>
+              <button class="btn btn-secondary btn-small" data-route="goals" type="button">View all goals</button>
+            </div>
+            <div class="next-list">${nextItems || `<div class="empty-state"><div><div class="empty-icon">✓</div><h3>Everything is complete</h3><p>Take a moment to celebrate before choosing what comes next.</p></div></div>`}</div>
+          </section>
+
+          <section class="content-card">
+            <div class="card-header"><div><p class="section-kicker">YOUR 2027 PULSE</p><h3 class="card-title">Whole-life progress</h3></div><span class="soft-chip">Self-rated</span></div>
+            <div class="progress-stack">${pulse}</div>
+          </section>
+        </div>
+
+        <div class="two-col" style="margin-top:18px">
+          <section class="quote-card">
+            <blockquote>“${e(state.profile.affirmation)}”</blockquote>
+            <p>Your 2027 affirmation · edit it anytime in your vision</p>
+          </section>
+          <section class="content-card">
+            <p class="section-kicker">MONEY MEETS REAL LIFE</p>
+            <h3 class="card-title">Fund the freedom</h3>
+            <p class="card-subtitle">Your savings plan is about choices, not perfection.</p>
+            <div style="margin-top:18px">
+              <div class="progress-label"><span>${e(state.funds[0]?.name || "Savings")}</span><span>${e(money(fundSaved(state.funds[0])))} / ${e(money(state.funds[0]?.target || 0))}</span></div>
+              ${progressBar(state.funds[0]?.target ? (fundSaved(state.funds[0]) / state.funds[0].target) * 100 : 0)}
+            </div>
+            <button class="btn btn-soft btn-small" data-route="money" type="button" style="margin-top:16px">Open savings plan</button>
+          </section>
+        </div>
+        <section class="content-card sprint-dashboard-card" style="margin-top:18px">
+          <div class="card-header">
+            <div><p class="section-kicker">YOUR NEXT 90 DAYS</p><h3 class="card-title">${e(state.ninetyDay.cycleName)}</h3><p class="card-subtitle">${e(state.ninetyDay.vision)}</p></div>
+            <button class="btn btn-primary btn-small" data-route="ninety" type="button">Open 30·60·90 plan</button>
+          </div>
+          <div class="sprint-dashboard-body">
+            <div class="sprint-dashboard-progress"><strong>${sprint.overall}%</strong><span>overall progress</span>${progressBar(sprint.overall)}</div>
+            ${Object.entries(SPRINT_PHASES).map(([key, phase]) => `<div class="sprint-dashboard-phase phase-${key}"><span>${phase.range}</span><strong>${phase.title}</strong><small>${sprint.phaseProgress[key]}% complete</small></div>`).join("")}
+          </div>
+        </section>
+        <section class="content-card dashboard-calendar-card" style="margin-top:18px">
+          <div class="card-header">
+            <div><p class="section-kicker">COMING UP</p><h3 class="card-title">Your calendar</h3><p class="card-subtitle">Goal deadlines and the moments you add yourself.</p></div>
+            <div class="inline-actions"><button class="btn btn-secondary btn-small" data-action="add-event" type="button">＋ Add event</button><button class="btn btn-soft btn-small" data-route="calendar" type="button">Open calendar</button></div>
+          </div>
+          <div class="upcoming-grid">${upcomingItems || `<div class="empty-state"><div><div class="empty-icon">▦</div><h3>Your calendar is open</h3><p>Add an event or give a goal a deadline to see it here.</p></div></div>`}</div>
+        </section>
+      </section>`;
+  }
+
+  function renderVision() {
+    const cards = CATEGORIES.map(category => {
+      const item = state.vision[category];
+      return `
+        <article class="vision-card">
+          <div class="vision-icon">${e(item.icon)}</div>
+          <p class="goal-category">${e(category)}</p>
+          <h3>${e(item.title)}</h3>
+          <p>${e(item.intention)}</p>
+          <button class="btn btn-secondary btn-small" data-action="edit-vision" data-category="${e(category)}" type="button">Edit intention</button>
+        </article>`;
+    }).join("");
+
+    return `
+      <section class="page">
+        ${pageIntro("YOUR YEAR, YOUR WAY", "Your 2027 vision ♡", "Decide how you want the year to feel before it becomes a giant list of tasks.", `<button class="btn btn-primary" data-action="edit-year-vision" type="button">Edit year vision</button>`)}
+
+        <div class="quote-card" style="margin-bottom:18px">
+          <p class="section-kicker">YOUR WORD FOR 2027</p>
+          <blockquote>${e(state.profile.theme)}</blockquote>
+          <p>${e(state.profile.visionStatement)}</p>
+        </div>
+
+        <div class="vision-grid">${cards}</div>
+      </section>`;
+  }
+
+  function renderGoals() {
+    const filters = ["All", ...CATEGORIES].map(category => `
+      <button class="filter-button ${goalFilter === category ? "active" : ""}" data-action="filter-goals" data-filter="${e(category)}" type="button">${e(category)}</button>`).join("");
+    const visibleGoals = goalFilter === "All" ? state.goals : state.goals.filter(goal => goal.category === goalFilter);
+    const cards = visibleGoals.map(goalCard).join("");
+
+    return `
+      <section class="page">
+        ${pageIntro("BIG DREAMS, DOABLE STEPS", "Goals & action plans ✨", "Every goal keeps its why, next action, deadline, measure of success, and progress together.", `<button class="btn btn-primary" data-action="add-goal" type="button">＋ New goal</button>`)}
+        <div class="goal-toolbar"><div class="filter-row">${filters}</div><span class="soft-chip">${visibleGoals.length} goals shown</span></div>
+        <div class="goals-grid">${cards || `<div class="empty-state" style="grid-column:1/-1"><div><div class="empty-icon">◎</div><h3>No goals here yet</h3><p>Add one small goal with a clear reason and first step.</p><button class="btn btn-primary" data-action="add-goal" type="button">Add a goal</button></div></div>`}</div>
+      </section>`;
+  }
+
+  function renderNinetyDay() {
+    const sprint = sprintStats();
+    const phaseCards = Object.entries(SPRINT_PHASES).map(([key, meta]) => {
+      const phase = state.ninetyDay.phases[key];
+      const actions = phase.actions.map(action => `
+        <div class="sprint-action-item ${action.done ? "done" : ""}">
+          <button class="sprint-action-check" data-action="toggle-sprint-action" data-phase="${key}" data-id="${e(action.id)}" type="button" aria-label="${action.done ? "Reopen" : "Complete"} ${e(action.title)}">${action.done ? "✓" : ""}</button>
+          <button class="sprint-action-title" data-action="edit-sprint-action" data-phase="${key}" data-id="${e(action.id)}" type="button">${e(action.title)}</button>
+          <button class="icon-text-button" data-action="delete-sprint-action" data-phase="${key}" data-id="${e(action.id)}" type="button">Delete</button>
+        </div>`).join("");
+
+      return `
+        <article class="sprint-phase-card phase-${key} ${sprint.currentKey === key ? "is-current" : ""}">
+          <div class="sprint-phase-head">
+            <div class="sprint-phase-number"><strong>${meta.day}</strong><span>days</span></div>
+            <div><p class="section-kicker">${e(meta.range)}</p><h3>${e(meta.title)}</h3><p>${e(meta.prompt)}</p></div>
+            <button class="btn btn-secondary btn-small" data-action="edit-sprint-phase" data-phase="${key}" type="button">Edit phase</button>
+          </div>
+          <div class="sprint-phase-progress"><div><span>Phase progress</span><strong>${sprint.phaseProgress[key]}%</strong></div>${progressBar(sprint.phaseProgress[key])}</div>
+          <div class="sprint-plan-grid">
+            <div class="sprint-plan-block"><span>Focus</span><p>${e(phase.focus)}</p></div>
+            <div class="sprint-plan-block"><span>Milestone</span><p>${e(phase.milestone)}</p></div>
+            <div class="sprint-plan-block"><span>Success looks like</span><p>${e(phase.success)}</p></div>
+          </div>
+          <div class="sprint-actions-head"><div><p class="section-kicker">ACTION STEPS</p><h4>Make the phase move</h4></div><button class="btn btn-soft btn-small" data-action="add-sprint-action" data-phase="${key}" type="button">＋ Add action</button></div>
+          <div class="sprint-action-list">${actions || `<div class="empty-state compact"><div><p>Add the first action that will move this phase forward.</p></div></div>`}</div>
+        </article>`;
+    }).join("");
+
+    const weekCards = state.ninetyDay.weeks.map((week, index) => {
+      const phaseKey = index < 4 ? "foundation" : index < 8 ? "momentum" : "mastery";
+      return `
+        <article class="sprint-week-card phase-${phaseKey} ${week.done ? "done" : ""}">
+          <div class="sprint-week-top"><span>Week ${index + 1}</span><button class="sprint-week-check" data-action="toggle-sprint-week" data-week="${index}" type="button" aria-label="${week.done ? "Reopen" : "Complete"} week ${index + 1}">${week.done ? "✓" : ""}</button></div>
+          <strong>${e(week.focus)}</strong>
+          <p>${week.win ? e(week.win) : "Add the win, lesson, or checkpoint you want to remember."}</p>
+          <button class="icon-text-button" data-action="edit-sprint-week" data-week="${index}" type="button">Edit weekly focus</button>
+        </article>`;
+    }).join("");
+
+    return `
+      <section class="page">
+        ${pageIntro("FOCUS THE NEXT SEASON", "Your 30·60·90 plan ◐", "Turn the year into one focused 90-day cycle with clear phases, weekly action, and visible proof of progress.", `<button class="btn btn-primary" data-action="edit-sprint-cycle" type="button">Edit cycle</button>`)}
+
+        <section class="sprint-hero">
+          <div class="sprint-hero-copy">
+            <div class="sprint-status-row"><span class="sprint-status">${e(sprint.status)}</span><span>${e(formatDate(state.ninetyDay.startDate))} – ${e(formatDate(sprint.endDate))}</span></div>
+            <p class="section-kicker">THE 90-DAY NORTH STAR</p>
+            <h3>${e(state.ninetyDay.cycleName)}</h3>
+            <p>${e(state.ninetyDay.vision)}</p>
+            <div class="sprint-why"><span>Why this matters</span><p>${e(state.ninetyDay.why)}</p></div>
+          </div>
+          <div class="sprint-hero-meter" style="--sprint-progress:${sprint.overall * 3.6}deg"><div><strong>${sprint.overall}%</strong><span>complete</span></div></div>
+        </section>
+
+        <div class="sprint-metric-grid">
+          <article class="metric-card"><p class="metric-label">Cycle progress</p><p class="metric-value">${sprint.overall}%</p><p class="metric-detail">Actions and weekly reviews combined</p></article>
+          <article class="metric-card"><p class="metric-label">Current phase</p><p class="metric-value">${e(SPRINT_PHASES[sprint.currentKey].title)}</p><p class="metric-detail">${e(SPRINT_PHASES[sprint.currentKey].range)}</p></article>
+          <article class="metric-card"><p class="metric-label">Actions complete</p><p class="metric-value">${sprint.actionDone}/${sprint.actionTotal}</p><p class="metric-detail">The concrete moves behind the plan</p></article>
+          <article class="metric-card"><p class="metric-label">Weekly reviews</p><p class="metric-value">${sprint.weeksDone}/12</p><p class="metric-detail">${sprint.daysRemaining} days remaining in this cycle</p></article>
+        </div>
+
+        <div class="sprint-phase-timeline" aria-label="90-day phase timeline">
+          ${Object.entries(SPRINT_PHASES).map(([key, phase]) => `<div class="phase-${key} ${sprint.currentKey === key ? "active" : ""}"><span>${phase.day}</span><strong>${phase.title}</strong><small>${phase.range}</small></div>`).join("")}
+        </div>
+
+        <div class="sprint-phase-stack">${phaseCards}</div>
+
+        <section class="content-card sprint-week-section">
+          <div class="card-header"><div><p class="section-kicker">12-WEEK ACTION PLAN</p><h3 class="card-title">Plan the week, then record the proof</h3><p class="card-subtitle">Each four-week block supports one phase of the cycle.</p></div><span class="soft-chip">${sprint.weeksDone} of 12 reviewed</span></div>
+          <div class="sprint-week-grid">${weekCards}</div>
+        </section>
+
+        <div class="two-col sprint-closing-grid">
+          <section class="quote-card"><p class="section-kicker">ACCOUNTABILITY RHYTHM</p><blockquote>“${e(state.ninetyDay.accountability)}”</blockquote><button class="btn btn-secondary btn-small" data-action="edit-sprint-cycle" type="button">Edit accountability</button></section>
+          <section class="content-card sprint-reward-card"><p class="section-kicker">CELEBRATION & REWARD</p><h3 class="card-title">Finish with something worth enjoying</h3><p>${e(state.ninetyDay.reward)}</p><button class="btn btn-soft btn-small" data-action="edit-sprint-cycle" type="button">Edit reward</button></section>
+        </div>
+      </section>`;
+  }
+
+  function goalCard(goal) {
+    const meta = categoryMeta[goal.category] || { icon: "◎" };
+    const complete = goal.status === "complete" || Number(goal.progress) >= 100;
+    return `
+      <article class="goal-card ${complete ? "complete" : ""}" id="goal-${e(goal.id)}">
+        <div class="card-header">
+          <span class="category-chip">${meta.icon} ${e(goal.category)}</span>
+          <span class="status-chip ${complete ? "done" : ""}">${complete ? "Complete" : "In progress"}</span>
+        </div>
+        <h3>${e(goal.title)}</h3>
+        <p>${e(goal.why)}</p>
+        <div class="goal-meta"><span class="date-chip">Due ${e(formatDate(goal.deadline))}</span><span class="soft-chip">${e(goal.measure)}</span></div>
+        <div class="goal-progress-row"><div>${progressBar(goal.progress)}</div><strong>${Math.max(0, Math.min(100, Number(goal.progress) || 0))}%</strong></div>
+        <div class="goal-next"><span>Next best step</span>${e(goal.nextAction)}</div>
+        <div class="goal-actions">
+          <button class="icon-text-button" data-action="edit-goal" data-id="${e(goal.id)}" type="button">Edit</button>
+          <button class="icon-text-button" data-action="toggle-goal" data-id="${e(goal.id)}" type="button">${complete ? "Reopen" : "Mark complete"}</button>
+          <button class="icon-text-button" data-action="delete-goal" data-id="${e(goal.id)}" type="button">Delete</button>
+        </div>
+      </article>`;
+  }
+
+  function renderFundsBody() {
+    const totalTarget = state.funds.reduce((sum, fund) => sum + Number(fund.target || 0), 0);
+    const totalSaved = state.funds.reduce((sum, fund) => sum + fundSaved(fund), 0);
+    const remaining = Math.max(0, totalTarget - totalSaved);
+    const funds = state.funds.map(fund => {
+      const saved = fundSaved(fund);
+      const linked = isLinkedFund(fund.id);
+      const percentage = fund.target ? Math.round((saved / fund.target) * 100) : 0;
+      const months = Math.max(1, Math.ceil((new Date(`${fund.deadline}T12:00:00`) - new Date()) / (1000 * 60 * 60 * 24 * 30.4)));
+      const monthly = Math.max(0, (fund.target - saved) / months);
+      return `
+        <article class="fund-card">
+          <div class="card-header"><span class="category-chip">${e(fund.priority)} priority</span><button class="icon-text-button" data-action="edit-fund" data-id="${e(fund.id)}" type="button">Edit</button></div>
+          <h3 class="card-title" style="margin-top:12px">${e(fund.name)}</h3>
+          <div class="fund-amount">${e(money(saved))}<span>of ${e(money(fund.target))}</span></div>
+          ${progressBar(percentage)}
+          <div class="fund-stats"><div class="fund-stat"><span>Remaining</span><strong>${e(money(Math.max(0, fund.target - saved)))}</strong></div><div class="fund-stat"><span>Monthly pace</span><strong>${e(money(monthly))}</strong></div></div>
+          ${linked ? `<p class="linked-note">Linked to your Savings account in Weekly Plan</p>` : `<button class="btn btn-soft btn-small" data-action="add-contribution" data-id="${e(fund.id)}" type="button" style="margin-top:14px">＋ Add contribution</button>`}
+        </article>`;
+    }).join("");
+
+    return `
+        <div class="inline-actions" style="justify-content:flex-end;margin-bottom:14px"><button class="btn btn-primary btn-small" data-action="add-fund" type="button">＋ New savings fund</button></div>
+        <div class="money-summary">
+          <article class="money-total"><p class="metric-label">Target across funds</p><strong>${e(money(totalTarget))}</strong><p>The full savings plan</p></article>
+          <article class="money-total"><p class="metric-label">Saved so far</p><strong>${e(money(totalSaved))}</strong><p>Across all funds</p></article>
+          <article class="money-total"><p class="metric-label">Remaining gap</p><strong>${e(money(remaining))}</strong><p>Still left to fund</p></article>
+        </div>
+        <div class="fund-list">${funds || `<div class="empty-state" style="grid-column:1/-1"><div><div class="empty-icon">◈</div><h3>Your first fund starts here</h3><p>Name what you are saving for and give it a realistic target.</p></div></div>`}</div>`;
+  }
+
+  function renderCalendar() {
+    const filters = ["All", ...EVENT_CATEGORIES].map(category => `<option value="${e(category)}" ${calendarFilter === category ? "selected" : ""}>${e(category === "All" ? "All life areas" : category)}</option>`).join("");
+    const viewButtons = [
+      ["month", "Month"],
+      ["year", "Year"],
+      ["agenda", "Agenda"]
+    ].map(([view, label]) => `<button class="calendar-view-button ${calendarView === view ? "active" : ""}" data-action="calendar-view" data-view="${view}" type="button" aria-pressed="${calendarView === view}">${label}</button>`).join("");
+    const legend = EVENT_CATEGORIES.map(category => `<span class="calendar-legend-item"><span class="event-dot cat-${categoryClass(category)}"></span>${e(category)}</span>`).join("");
+    const body = calendarView === "year" ? renderYearCalendar() : calendarView === "agenda" ? renderAgendaCalendar(calendarAgendaDate) : renderMonthCalendar();
+
+    return `
+      <section class="page">
+        ${pageIntro("YOUR YEAR, IN REAL TIME", "Calendar ▦", "See every goal deadline automatically, then add the appointments, celebrations, trips, and routines that make the year yours.", `<button class="btn btn-primary" data-action="add-event" type="button">＋ New event</button>`)}
+        <div class="calendar-toolbar">
+          <div class="calendar-view-switch" aria-label="Calendar view">${viewButtons}</div>
+          <label class="calendar-filter"><span>Show</span><select id="calendar-filter" class="select-control">${filters}</select></label>
+        </div>
+        ${body}
+        <div class="calendar-legend" aria-label="Calendar color legend">${legend}</div>
+        <p class="privacy-note" style="margin-top:14px"><strong>How it works:</strong> Goal deadlines appear automatically. Events you add sync to your private Mina HQ database.</p>
+      </section>`;
+  }
+
+  function renderMonthCalendar() {
+    const firstDay = new Date(calendarYear, calendarMonth, 1, 12);
+    const startOffset = firstDay.getDay();
+    const daysInMonth = new Date(calendarYear, calendarMonth + 1, 0, 12).getDate();
+    const events = visibleCalendarEvents();
+    const cells = [];
+
+    for (let index = 0; index < 42; index += 1) {
+      const day = index - startOffset + 1;
+      if (day < 1 || day > daysInMonth) {
+        cells.push(`<div class="calendar-day is-outside" aria-hidden="true"></div>`);
+        continue;
+      }
+      const dateKey = `${calendarYear}-${String(calendarMonth + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      const dayEvents = events.filter(event => event.occurrenceDate === dateKey);
+      const eventChips = dayEvents.slice(0, 3).map(calendarEventChip).join("");
+      const more = dayEvents.length > 3 ? `<button class="calendar-more" data-action="open-agenda-date" data-date="${dateKey}" type="button">+${dayEvents.length - 3} more</button>` : "";
+      cells.push(`
+        <div class="calendar-day ${dayEvents.length ? "has-events" : ""}">
+          <button class="calendar-day-number" data-action="add-event-on-date" data-date="${dateKey}" type="button" aria-label="Add event on ${e(formatDate(dateKey))}">${day}</button>
+          <div class="calendar-day-events">${eventChips}${more}</div>
+        </div>`);
+    }
+
+    return `
+      <section class="calendar-panel">
+        <div class="calendar-month-head">
+          <button class="calendar-nav-button" data-action="calendar-prev" type="button" aria-label="Previous month" ${calendarYear === RANGE_START_YEAR && calendarMonth === 0 ? "disabled" : ""}>‹</button>
+          <div><p class="section-kicker">MONTH VIEW</p><h3>${MONTHS[calendarMonth]} ${calendarYear}</h3></div>
+          <button class="calendar-nav-button" data-action="calendar-next" type="button" aria-label="Next month" ${calendarYear === RANGE_END_YEAR && calendarMonth === 11 ? "disabled" : ""}>›</button>
+        </div>
+        <div class="calendar-scroll">
+          <div class="calendar-weekdays">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(day => `<div>${day}</div>`).join("")}</div>
+          <div class="calendar-grid">${cells.join("")}</div>
+        </div>
+      </section>`;
+  }
+
+  function calendarEventChip(event) {
+    const action = event.source === "goal" ? "open-goal-from-calendar" : "edit-event";
+    const idAttribute = event.source === "goal" ? `data-goal-id="${e(event.goalId)}"` : `data-id="${e(event.id)}"`;
+    return `<button class="calendar-event-chip cat-${categoryClass(event.category)} ${event.completed ? "is-complete" : ""}" data-action="${action}" ${idAttribute} type="button" title="${e(event.title)}">${event.time ? `<span>${e(formatEventTime(event.time))}</span>` : ""}${e(event.title)}</button>`;
+  }
+
+  function renderYearCalendar() {
+    const events = visibleCalendarEvents();
+    const months = MONTHS.map((monthName, month) => {
+      const offset = new Date(calendarYear, month, 1, 12).getDay();
+      const count = new Date(calendarYear, month + 1, 0, 12).getDate();
+      const days = [];
+      for (let index = 0; index < 42; index += 1) {
+        const day = index - offset + 1;
+        if (day < 1 || day > count) {
+          days.push(`<span class="mini-day is-empty"></span>`);
+          continue;
+        }
+        const dateKey = `${calendarYear}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+        const dayEvents = events.filter(event => event.occurrenceDate === dateKey);
+        const dots = dayEvents.slice(0, 3).map(event => `<span class="mini-dot cat-${categoryClass(event.category)}"></span>`).join("");
+        days.push(`<button class="mini-day ${dayEvents.length ? "has-events" : ""}" data-action="open-calendar-day" data-date="${dateKey}" type="button" aria-label="${e(formatDate(dateKey))}${dayEvents.length ? `, ${dayEvents.length} events` : ""}"><span>${day}</span><i>${dots}</i></button>`);
+      }
+      return `
+        <article class="mini-month">
+          <button class="mini-month-title" data-action="open-calendar-month" data-month="${month}" type="button">${monthName}</button>
+          <div class="mini-weekdays">${["S", "M", "T", "W", "T", "F", "S"].map(day => `<span>${day}</span>`).join("")}</div>
+          <div class="mini-month-grid">${days.join("")}</div>
+        </article>`;
+    }).join("");
+
+    return `<section class="calendar-panel"><div class="calendar-year-head"><button class="calendar-nav-button" data-action="calendar-year-prev" type="button" aria-label="Previous year" ${calendarYear === RANGE_START_YEAR ? "disabled" : ""}>‹</button><div style="text-align:center"><p class="section-kicker">YEAR AT A GLANCE</p><h3>All of ${calendarYear}</h3><span class="soft-chip">${events.filter(event => event.occurrenceDate.startsWith(`${calendarYear}-`)).length} scheduled moments</span></div><button class="calendar-nav-button" data-action="calendar-year-next" type="button" aria-label="Next year" ${calendarYear === RANGE_END_YEAR ? "disabled" : ""}>›</button></div><div class="year-calendar-grid">${months}</div></section>`;
+  }
+
+  function renderAgendaCalendar(focusDate = "") {
+    let events = visibleCalendarEvents();
+    if (focusDate) events = events.filter(event => event.occurrenceDate === focusDate);
+    else events = events.filter(event => event.occurrenceDate >= toDateKey(new Date()));
+    const groups = new Map();
+    events.forEach(event => {
+      const month = event.occurrenceDate.slice(0, 7);
+      if (!groups.has(month)) groups.set(month, []);
+      groups.get(month).push(event);
+    });
+    const agenda = [...groups.entries()].map(([monthKey, monthEvents]) => {
+      const monthIndex = Number(monthKey.split("-")[1]) - 1;
+      const monthYear = monthKey.split("-")[0];
+      const items = monthEvents.map(event => {
+        const action = event.source === "goal" ? "open-goal-from-calendar" : "edit-event";
+        const idAttribute = event.source === "goal" ? `data-goal-id="${e(event.goalId)}"` : `data-id="${e(event.id)}"`;
+        return `
+          <article class="agenda-item">
+            <div class="agenda-date"><strong>${parseDateKey(event.occurrenceDate).getDate()}</strong><span>${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][parseDateKey(event.occurrenceDate).getDay()]}</span></div>
+            <span class="agenda-color cat-${categoryClass(event.category)}"></span>
+            <div class="agenda-copy"><div class="status-row"><span class="category-chip">${e(event.category)}</span>${event.source === "goal" ? `<span class="soft-chip">Goal deadline</span>` : event.recurrence && event.recurrence !== "none" ? `<span class="soft-chip">Repeats ${e(event.recurrence)}</span>` : ""}</div><h4>${e(event.title)}</h4><p>${event.time ? `${e(formatEventTime(event.time))}${event.notes ? " · " : ""}` : ""}${e(event.notes || "")}</p></div>
+            <div class="agenda-actions"><button class="icon-text-button" data-action="${action}" ${idAttribute} type="button">${event.source === "goal" ? "Open goal" : "Edit"}</button>${event.source === "custom" ? `<button class="icon-text-button" data-action="delete-event" data-id="${e(event.id)}" type="button">Delete</button>` : ""}</div>
+          </article>`;
+      }).join("");
+      return `<section class="agenda-month"><div class="agenda-month-title"><h3>${MONTHS[monthIndex]} ${monthYear}</h3><span>${monthEvents.length} ${monthEvents.length === 1 ? "item" : "items"}</span></div><div class="agenda-list">${items}</div></section>`;
+    }).join("");
+
+    return `<section class="calendar-panel"><div class="calendar-year-head"><div><p class="section-kicker">AGENDA VIEW</p><h3>${focusDate ? e(formatDate(focusDate)) : "Coming up"}</h3></div>${focusDate ? `<button class="btn btn-secondary btn-small" data-action="clear-agenda-date" type="button">Show full agenda</button>` : `<span class="soft-chip">${events.length} items</span>`}</div>${agenda || `<div class="empty-state"><div><div class="empty-icon">▦</div><h3>Nothing scheduled here yet</h3><p>Add an event or change the filter to see more.</p><button class="btn btn-primary" data-action="add-event" type="button">Add an event</button></div></div>`}</section>`;
+  }
+
+  function formatEventTime(value) {
+    if (!value) return "";
+    const [hours, minutes] = value.split(":").map(Number);
+    return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(new Date(2027, 0, 1, hours, minutes));
+  }
+
+  const focusConfig = {
+    career: {
+      category: "Career & Learning",
+      kicker: "PREPARE FOR THE ROOM YOU WANT",
+      title: "Career & learning ✧",
+      subtitle: "Build the credentials, visibility, and proof behind your next leadership move.",
+      cards: [
+        ["Leadership path", "Turn your IB, instructional, discipline, and program leadership into a clear leadership story."],
+        ["Credentials", "Keep certification requirements visible and finish them early enough to avoid last-minute pressure."],
+        ["Skill growth", "Complete four focused certificates that support leadership, training, and innovation."]
+      ]
+    },
+    business: {
+      category: "Made by Mina",
+      kicker: "CREATE WITH A BUSINESS RHYTHM",
+      title: "Made by Mina ◆",
+      subtitle: "Build products people want, repeat what works, and grow toward a dependable $2,000 month.",
+      cards: [
+        ["Revenue target", "$2,000 in one month by October, supported by a simple weekly sales check-in."],
+        ["Product pipeline", "Refine VIPierre cards, keychains, and badge reels before expanding the collection."],
+        ["Etsy visibility", "Publish 20 clear, consistent listings with strong photos, pricing, and reusable descriptions."]
+      ]
+    },
+    home: {
+      category: "Home",
+      kicker: "MAKE THE SPACE WORK FOR YOU",
+      title: "Home projects ⌂",
+      subtitle: "Finish the right renovations first and prepare the rental space without letting the whole house become one giant task.",
+      cards: [
+        ["Renovation map", "Break remaining work into room, priority, cost, owner, and next action."],
+        ["Budget boundary", "Set a clear materials and labor ceiling before the work expands."],
+        ["Rental readiness", "Create the clean, safe, functional space a future tenant needs."]
+      ]
+    },
+    wellness: {
+      category: "Wellness",
+      kicker: "CARE FOR THE PERSON BUILDING IT",
+      title: "Wellness & self-care ☼",
+      subtitle: "Choose repeatable care, flexible routines, and low-energy options that still count.",
+      cards: [
+        ["Two dates monthly", "Put two restorative activities on the calendar before the month gets crowded."],
+        ["Journal gently", "Aim for three honest check-ins each week, even when they are only a few lines."],
+        ["Rest on purpose", "Protect recovery as a requirement for the plan, not a reward after burnout."]
+      ]
+    },
+    relationships: {
+      category: "Relationships",
+      kicker: "MAKE CONNECTION VISIBLE",
+      title: "Relationships ♥",
+      subtitle: "Plan one meaningful shared experience every month and keep connection from living only in good intentions.",
+      cards: [
+        ["One activity monthly", "Choose the person, the plan, and the date while the calendar is still open."],
+        ["Easy connection list", "Keep a menu of low-cost, low-effort ideas for busy months."],
+        ["Celebrate people", "Notice milestones, show up intentionally, and create memories beyond obligations."]
+      ]
+    },
+    travel: {
+      category: "Travel",
+      kicker: "SPEND ON THE STORY",
+      title: "Travel & experiences ✈",
+      subtitle: "Plan two trips, make one destination brand new, and fund the memories before the calendar fills up.",
+      cards: [
+        ["Two trips", "Choose dates that work with school and business demands."],
+        ["One new place", "Give yourself the excitement of a destination you have not experienced before."],
+        ["Travel fund", "Connect each trip to a target so the fun does not arrive with financial stress."]
+      ]
+    }
+  };
+
+  function renderFocusPage(key) {
+    const config = focusConfig[key];
+    const goals = state.goals.filter(goal => goal.category === config.category);
+    const milestones = state.milestones[key] || [];
+    const completedMilestones = milestones.filter(item => item.done).length;
+    const cards = config.cards.map(([title, copy], index) => `
+      <article class="focus-card"><p class="mini-label">Focus ${index + 1}</p><h3>${e(title)}</h3><p>${e(copy)}</p></article>`).join("");
+    const milestoneHtml = milestones.map(item => `
+      <article class="milestone-item">
+        <button class="milestone-check ${item.done ? "checked" : ""}" data-action="toggle-milestone" data-section="${e(key)}" data-id="${e(item.id)}" type="button" aria-label="${item.done ? "Mark incomplete" : "Mark complete"}">${item.done ? "✓" : ""}</button>
+        <div><h4>${e(item.title)}</h4><p>${item.done ? "Completed" : "Ready when you are"}</p></div>
+      </article>`).join("");
+    const goalHtml = goals.map(goal => `
+      <article class="compact-item"><div class="next-icon">${categoryMeta[config.category]?.icon || "◎"}</div><div><h4>${e(goal.title)}</h4><p>${e(goal.nextAction)}</p></div><span class="date-chip">${Number(goal.progress) || 0}%</span></article>`).join("");
+
+    return `
+      <section class="page">
+        ${pageIntro(config.kicker, config.title, config.subtitle, `<button class="btn btn-primary" data-action="add-goal" data-category="${e(config.category)}" type="button">＋ Add goal here</button>`)}
+        <div class="focus-grid">${cards}</div>
+        <div class="two-col" style="margin-top:18px">
+          <section class="content-card">
+            <div class="card-header"><div><p class="section-kicker">GOALS IN MOTION</p><h3 class="card-title">What you are building</h3></div><span class="soft-chip">${goals.length} goals</span></div>
+            <div class="compact-list">${goalHtml || `<div class="empty-state"><div><div class="empty-icon">◎</div><h3>Add the first goal</h3><p>Give this area one clear result and one next step.</p></div></div>`}</div>
+          </section>
+          <section class="content-card">
+            <div class="card-header"><div><p class="section-kicker">MILESTONES</p><h3 class="card-title">Make progress visible</h3></div><span class="soft-chip">${completedMilestones}/${milestones.length}</span></div>
+            <div class="milestone-list">${milestoneHtml}</div>
+          </section>
+        </div>
+      </section>`;
+  }
+
+  function renderHabits() {
+    const totalChecks = state.habits.reduce((sum, habit) => sum + habit.checks.filter(Boolean).length, 0);
+    const header = `<div class="week-label">Habit + gentle version</div>${DAYS.map(day => `<div class="week-label">${day}</div>`).join("")}`;
+    const rows = state.habits.map(habit => `
+      <div class="habit-name"><strong>${e(habit.name)}</strong><span>${e(habit.mini)} · ${e(habit.target)}</span></div>
+      ${DAYS.map((day, index) => `<button class="habit-day ${habit.checks[index] ? "checked" : ""}" data-action="toggle-habit" data-id="${e(habit.id)}" data-day="${index}" type="button" aria-label="${e(habit.name)}, ${day}: ${habit.checks[index] ? "checked" : "not checked"}">${habit.checks[index] ? "✓" : ""}</button>`).join("")}`).join("");
+
+    return `
+      <section class="page">
+        ${pageIntro("CONTINUE, DON'T RESTART", "Habit check-ins ✓", "Tap any day you showed up. Skip days, change habits, and come back whenever you need. No streak pressure.", `<button class="btn btn-primary" data-action="add-habit" type="button">＋ New habit</button>`)}
+        <section class="habit-panel">
+          <div class="habit-head"><div><p class="section-kicker">YOUR STARTER WEEK</p><h3 class="card-title">Small rituals still count</h3></div><span class="soft-chip">${totalChecks} check-ins</span></div>
+          <div class="week-strip">${header}${rows}</div>
+          <p class="habit-footnote">You checked in ${totalChecks} times this week. There are no penalties for missed days, only useful information about what worked.</p>
+        </section>
+        <section class="content-card" style="margin-top:18px">
+          <div class="card-header"><div><p class="section-kicker">LOW ENERGY IS ALLOWED</p><h3 class="card-title">Your mini versions</h3></div></div>
+          <div class="compact-list">${state.habits.map(habit => `<article class="compact-item"><div class="next-icon">✓</div><div><h4>${e(habit.name)}</h4><p>${e(habit.mini)}</p></div><button class="icon-text-button" data-action="edit-habit" data-id="${e(habit.id)}" type="button">Edit</button></article>`).join("")}</div>
+        </section>
+      </section>`;
+  }
+
+  function monthlyRecord() {
+    if (!state.reflections.monthly[selectedMonth]) {
+      state.reflections.monthly[selectedMonth] = { money: "", career: "", life: "", joy: "", hard: "", release: "", next: "", support: "" };
+    }
+    return state.reflections.monthly[selectedMonth];
+  }
+
+  function renderMonthly() {
+    const record = monthlyRecord();
+    const prompts = [
+      ["money", "My money win"], ["career", "My career or business win"],
+      ["life", "The best life moment"], ["joy", "Something that made me happy"],
+      ["hard", "What felt hard"], ["release", "What I am letting go"],
+      ["next", "One priority for next month"], ["support", "What support would help"]
+    ];
+    const fields = prompts.map(([key, label]) => `
+      <div class="reset-field"><label for="monthly-${key}">${e(label)}</label><textarea id="monthly-${key}" data-reflection="monthly" data-month="${e(selectedMonth)}" data-field="${e(key)}" placeholder="Write a sentence, a paragraph, or one honest word…">${e(record[key] || "")}</textarea></div>`).join("");
+
+    return `
+      <section class="page">
+        ${pageIntro("NO GUILT, JUST A RESET", "Monthly reset ☾", "Come back every month, even after a messy one. Keep what worked and change what did not.", `<select class="select-control month-select" id="month-select" aria-label="Choose month">${MONTHS.map(month => `<option value="${month}" ${month === selectedMonth ? "selected" : ""}>${month} 2027</option>`).join("")}</select>`)}
+        <section class="reset-card">
+          <div class="reset-head"><div><p class="section-kicker">${e(selectedMonth.toUpperCase())} 2027</p><h3 class="card-title">Your little reset</h3></div><span class="soft-chip">A reset, not a report card</span></div>
+          <div class="reset-grid">${fields}</div>
+        </section>
+      </section>`;
+  }
+
+  function renderQuarterly() {
+    const dates = { Q1: "January to March", Q2: "April to June", Q3: "July to September", Q4: "October to December" };
+    const cards = Object.entries(state.quarters).map(([quarter, tasks]) => {
+      const done = tasks.filter(task => task.done).length;
+      const reflection = state.reflections.quarterly[quarter] || { win: "", lesson: "", next: "" };
+      return `
+        <article class="quarter-card">
+          <div class="card-header"><div><h3>${quarter}</h3><p>${dates[quarter]}</p></div><span class="soft-chip">${done}/${tasks.length} priorities</span></div>
+          <div class="quarter-list">${tasks.map(task => `<label><input type="checkbox" data-action="toggle-quarter-task" data-quarter="${quarter}" data-id="${e(task.id)}" ${task.done ? "checked" : ""} /><span>${e(task.title)}</span></label>`).join("")}</div>
+          <div class="settings-row" style="margin-top:18px"><label class="form-label" for="${quarter}-win">Biggest win</label><textarea id="${quarter}-win" class="textarea-control" data-reflection="quarterly" data-quarter="${quarter}" data-field="win" placeholder="What worked?">${e(reflection.win || "")}</textarea></div>
+          <div class="settings-row"><label class="form-label" for="${quarter}-next">Next-quarter adjustment</label><textarea id="${quarter}-next" class="textarea-control" data-reflection="quarterly" data-quarter="${quarter}" data-field="next" placeholder="What will you change?">${e(reflection.next || "")}</textarea></div>
+        </article>`;
+    }).join("");
+
+    return `
+      <section class="page">
+        ${pageIntro("ZOOM OUT WITHOUT JUDGMENT", "Quarterly reset ✺", "Review the season, keep the useful lessons, and choose a smaller number of priorities for what comes next.")}
+        <div class="quarter-grid">${cards}</div>
+      </section>`;
+  }
+
+  function renderReview() {
+    const completedGoals = state.goals.filter(goal => goal.status === "complete" || Number(goal.progress) >= 100).length;
+    const savings = state.funds.reduce((sum, fund) => sum + fundSaved(fund), 0);
+    const habitChecks = state.habits.reduce((sum, habit) => sum + habit.checks.filter(Boolean).length, 0);
+    const milestones = Object.values(state.milestones).flat();
+    const completedMilestones = milestones.filter(item => item.done).length;
+    const review = state.reflections.review;
+    const prompts = [
+      ["proud", "What I am most proud of"],
+      ["changed", "How I changed this year"],
+      ["released", "What I finally released"],
+      ["carried", "What I want to carry into 2028"]
+    ];
+
+    return `
+      <section class="page">
+        ${pageIntro("HONOR THE WHOLE STORY", "Your 2027 review ❀", "Celebrate more than finished tasks. Notice the courage, boundaries, learning, and joy that shaped the year.")}
+        <div class="review-grid">
+          <article class="review-card"><p class="metric-label">Goals completed</p><span class="review-number">${completedGoals}</span><p>Out of ${state.goals.length} tracked goals</p></article>
+          <article class="review-card"><p class="metric-label">Savings recorded</p><span class="review-number">${e(money(savings))}</span><p>Across ${state.funds.length} funds</p></article>
+          <article class="review-card"><p class="metric-label">Habit check-ins</p><span class="review-number">${habitChecks}</span><p>Moments you chose to show up</p></article>
+          <article class="review-card"><p class="metric-label">Milestones reached</p><span class="review-number">${completedMilestones}</span><p>Out of ${milestones.length} visible milestones</p></article>
+          <article class="review-card"><p class="metric-label">Year word</p><span class="review-number" style="font-size:2.25rem">${e(state.profile.theme)}</span><p>${e(state.profile.affirmation)}</p></article>
+          <article class="review-card"><p class="metric-label">Core intention</p><span class="review-number" style="font-size:2.25rem">Alignment</span><p>A life that feels like yours while you are living it</p></article>
+        </div>
+        <section class="reset-card review-prompts">
+          <div class="reset-head"><div><p class="section-kicker">THE STORY BEHIND THE NUMBERS</p><h3 class="card-title">What the year taught you</h3></div></div>
+          <div class="reset-grid">${prompts.map(([key, label]) => `<div class="reset-field"><label for="review-${key}">${e(label)}</label><textarea id="review-${key}" data-reflection="review" data-field="${key}" placeholder="Write what feels true…">${e(review[key] || "")}</textarea></div>`).join("")}</div>
+        </section>
+      </section>`;
+  }
+
+  function renderSettings() {
+    return `
+      <section class="page">
+        ${pageIntro("MAKE THIS SPACE YOURS", "Settings & backup ⚙", "Choose the look you want and keep a portable copy of your plans.")}
+        <div class="settings-grid">
+          <section class="settings-card">
+            <h3>Your preferences</h3><p>Change the appearance without changing your planner data.</p>
+            <div class="settings-row"><label class="form-label" for="currency-select">Currency display</label><select id="currency-select" class="select-control" data-setting="currency"><option value="USD" ${state.settings.currency === "USD" ? "selected" : ""}>$ · USD</option><option value="EUR" ${state.settings.currency === "EUR" ? "selected" : ""}>€ · EUR</option><option value="GBP" ${state.settings.currency === "GBP" ? "selected" : ""}>£ · GBP</option><option value="CAD" ${state.settings.currency === "CAD" ? "selected" : ""}>$ · CAD</option></select></div>
+            <div class="settings-row"><label class="form-label" for="theme-select">Color theme</label><select id="theme-select" class="select-control" data-setting="theme"><option value="sage" ${state.settings.theme === "sage" ? "selected" : ""}>Sage + blush</option><option value="berry" ${state.settings.theme === "berry" ? "selected" : ""}>Berry + rose</option><option value="ocean" ${state.settings.theme === "ocean" ? "selected" : ""}>Ocean + sand</option></select></div>
+            <label style="display:flex;gap:9px;align-items:center;font-size:.84rem"><input type="checkbox" data-setting="calm" ${state.settings.calm ? "checked" : ""} /> Focus view with fewer decorative elements</label>
+          </section>
+          <section class="settings-card">
+            <h3>Your data, your rules</h3><p>Everything syncs to your private Mina HQ database, and only you can sign in to see it. A copy also stays on each device so the app opens fast and works offline.</p>
+            <div class="button-row"><button class="btn btn-primary" data-action="export-backup" type="button">↓ Export backup</button><button class="btn btn-secondary" data-action="import-backup" type="button">↑ Restore backup</button></div>
+            <div class="button-row" style="margin-top:10px"><button class="btn btn-soft" data-action="load-starter" type="button">Load original starter plan</button><button class="btn btn-danger" data-action="reset-data" type="button">Reset all data</button></div>
+            <p class="privacy-note" style="margin-top:16px"><strong>Tip:</strong> Export a backup now and then. It downloads a file you can keep anywhere.</p>
+          </section>
+          <section class="settings-card">
+            <h3>Bring your Vision Hub data</h3><p>Moving from the Vision Hub file? Open it, go to Settings & Backup, tap <b>Export backup</b>, then choose that file here. It replaces the starter plan in Mina HQ.</p>
+            <div class="button-row"><button class="btn btn-primary" data-action="import-backup" type="button">↑ Choose Vision Hub backup</button>${legacyFound() ? `<button class="btn btn-soft" data-action="use-legacy" type="button">Use the Vision Hub data found in this browser</button>` : ""}</div>
+          </section>
+          <section class="settings-card">
+            <h3>Your account</h3><p>Signed in as <b>${e(signedInEmail)}</b>.</p>
+            <div class="button-row"><button class="btn btn-secondary" data-action="change-password" type="button">Change password</button><button class="btn btn-danger" data-action="sign-out" type="button">Sign out</button></div>
+          </section>
+        </div>
+        <section class="settings-card" style="margin-top:18px">
+          <h3>How to use Mina HQ</h3><p>Start small and let the dashboard grow with your year.</p>
+          <div class="focus-grid">
+            <article class="focus-card"><p class="mini-label">Step 1</p><h3>Set the feeling</h3><p>Edit your year word, affirmation, and seven life-area intentions.</p></article>
+            <article class="focus-card"><p class="mini-label">Step 2</p><h3>Name the result</h3><p>Give each goal a reason, a deadline, a measure, and one next action.</p></article>
+            <article class="focus-card"><p class="mini-label">Step 3</p><h3>Check in gently</h3><p>Use habits, monthly resets, and quarterly reviews as information, not judgment.</p></article>
+          </div>
+        </section>
+      </section>`;
+  }
+
+  function fieldHtml(field) {
+    const full = field.full ? " full" : "";
+    if (field.type === "checkbox") {
+      return `<label class="form-group full check-row"><input type="checkbox" name="${e(field.name)}" value="1" ${field.value ? "checked" : ""} /><span>${e(field.label)}</span></label>`;
+    }
+    if (field.type === "note") {
+      return `<p class="form-group full form-hint">${e(field.label)}</p>`;
+    }
+    const required = field.required === false ? "" : " required";
+    if (field.type === "textarea") {
+      return `<label class="form-group${full}"><span class="form-label">${e(field.label)}</span><textarea class="textarea-control" name="${e(field.name)}"${required} placeholder="${e(field.placeholder || "")}">${e(field.value ?? "")}</textarea>${field.hint ? `<span class="form-hint">${e(field.hint)}</span>` : ""}</label>`;
+    }
+    if (field.type === "select") {
+      return `<label class="form-group${full}"><span class="form-label">${e(field.label)}</span><select class="select-control" name="${e(field.name)}"${required}>${field.options.map(option => `<option value="${e(option)}" ${option === field.value ? "selected" : ""}>${e(option)}</option>`).join("")}</select></label>`;
+    }
+    return `<label class="form-group${full}"><span class="form-label">${e(field.label)}</span><input class="${field.type === "number" ? "number-control" : field.type === "date" ? "date-control" : "text-control"}" type="${e(field.type || "text")}" name="${e(field.name)}" value="${e(field.value ?? "")}" ${field.min !== undefined ? `min="${e(field.min)}"` : ""} ${field.max !== undefined ? `max="${e(field.max)}"` : ""} ${field.step !== undefined ? `step="${e(field.step)}"` : ""}${required} placeholder="${e(field.placeholder || "")}" />${field.hint ? `<span class="form-hint">${e(field.hint)}</span>` : ""}</label>`;
+  }
+
+  function openModal({ title, kicker = "ADD TO YOUR YEAR", fields, submitLabel = "Save", onSubmit }) {
+    lastFocused = document.activeElement;
+    modalTitle.textContent = title;
+    modalKicker.textContent = kicker;
+    modalForm.innerHTML = `${fields.map(fieldHtml).join("")}<div class="form-actions"><button class="btn btn-secondary" data-action="close-modal" type="button">Cancel</button><button class="btn btn-primary" type="submit">${e(submitLabel)}</button></div>`;
+    activeModalSubmit = onSubmit;
+    modalBackdrop.hidden = false;
+    document.body.style.overflow = "hidden";
+    requestAnimationFrame(() => modalForm.querySelector("input, textarea, select")?.focus());
+  }
+
+  function closeModal() {
+    modalBackdrop.hidden = true;
+    document.body.style.overflow = "";
+    modalForm.innerHTML = "";
+    activeModalSubmit = null;
+    lastFocused?.focus?.();
+  }
+
+  function goalModal(goal = null, presetCategory = "") {
+    const editing = Boolean(goal);
+    openModal({
+      title: editing ? "Edit goal" : "New goal",
+      kicker: "BIG DREAM, CLEAR NEXT STEP",
+      submitLabel: editing ? "Save changes" : "Add goal",
+      fields: [
+        { name: "title", label: "Goal", value: goal?.title || "", full: true, placeholder: "What do you want to make true?" },
+        { name: "category", label: "Life area", type: "select", options: CATEGORIES, value: goal?.category || presetCategory || CATEGORIES[0] },
+        { name: "deadline", label: "Target deadline", type: "date", value: goal?.deadline || "2027-12-31" },
+        { name: "why", label: "Why it matters", type: "textarea", value: goal?.why || "", full: true, placeholder: "What will this create, protect, or change?" },
+        { name: "measure", label: "Measure of success", value: goal?.measure || "", full: true, placeholder: "How will you know it is done?" },
+        { name: "nextAction", label: "Next best action", value: goal?.nextAction || "", full: true, placeholder: "The smallest useful next step" },
+        { name: "progress", label: "Progress (%)", type: "number", min: 0, max: 100, value: goal?.progress ?? 0 }
+      ],
+      onSubmit: values => {
+        const record = {
+          id: goal?.id || uid("goal"),
+          title: values.title.trim(),
+          category: values.category,
+          deadline: values.deadline,
+          why: values.why.trim(),
+          measure: values.measure.trim(),
+          nextAction: values.nextAction.trim(),
+          progress: Math.max(0, Math.min(100, Number(values.progress) || 0)),
+          status: Number(values.progress) >= 100 ? "complete" : (goal?.status === "complete" ? "active" : goal?.status || "active")
+        };
+        if (editing) state.goals = state.goals.map(item => item.id === goal.id ? record : item);
+        else state.goals.push(record);
+        saveData(editing ? "Goal updated" : "Goal added");
+        closeModal();
+        render();
+      }
+    });
+  }
+
+  function editYearVision() {
+    openModal({
+      title: "Your year vision",
+      kicker: "NAME THE FEELING",
+      submitLabel: "Save vision",
+      fields: [
+        { name: "theme", label: "Word or theme for 2027", value: state.profile.theme, full: true },
+        { name: "affirmation", label: "Your 2027 affirmation", type: "textarea", value: state.profile.affirmation, full: true },
+        { name: "visionStatement", label: "Your vision statement", type: "textarea", value: state.profile.visionStatement, full: true }
+      ],
+      onSubmit: values => {
+        state.profile.theme = values.theme.trim();
+        state.profile.affirmation = values.affirmation.trim();
+        state.profile.visionStatement = values.visionStatement.trim();
+        saveData("Year vision updated");
+        closeModal();
+        render();
+      }
+    });
+  }
+
+  function editVisionCategory(category) {
+    const item = state.vision[category];
+    openModal({
+      title: `${category} intention`,
+      kicker: "MAKE THE VISION YOURS",
+      submitLabel: "Save intention",
+      fields: [
+        { name: "title", label: "Vision headline", value: item.title, full: true },
+        { name: "intention", label: "What do you want this area to feel like?", type: "textarea", value: item.intention, full: true }
+      ],
+      onSubmit: values => {
+        state.vision[category] = { ...item, title: values.title.trim(), intention: values.intention.trim() };
+        saveData("Intention updated");
+        closeModal();
+        render();
+      }
+    });
+  }
+
+  function fundModal(fund = null) {
+    const editing = Boolean(fund);
+    openModal({
+      title: editing ? "Edit savings fund" : "New savings fund",
+      kicker: "GIVE THE MONEY A PURPOSE",
+      submitLabel: editing ? "Save fund" : "Add fund",
+      fields: [
+        { name: "name", label: "Fund name", value: fund?.name || "", full: true },
+        { name: "target", label: "Target amount", type: "number", min: 0, step: 1, value: fund?.target ?? 0 },
+        { name: "saved", label: "Saved so far", type: "number", min: 0, step: 1, value: fund?.saved ?? 0 },
+        { name: "deadline", label: "Target deadline", type: "date", value: fund?.deadline || "2027-12-31" },
+        { name: "priority", label: "Priority", type: "select", options: ["High", "Medium", "Low"], value: fund?.priority || "Medium" }
+      ],
+      onSubmit: values => {
+        const record = { id: fund?.id || uid("fund"), name: values.name.trim(), target: Math.max(0, Number(values.target) || 0), saved: Math.max(0, Number(values.saved) || 0), deadline: values.deadline, priority: values.priority };
+        if (editing) state.funds = state.funds.map(item => item.id === fund.id ? record : item);
+        else state.funds.push(record);
+        saveData(editing ? "Fund updated" : "Fund added");
+        closeModal();
+        render();
+      }
+    });
+  }
+
+  function contributionModal(fund) {
+    openModal({
+      title: `Add to ${fund.name}`,
+      kicker: "RECORD A CONTRIBUTION",
+      submitLabel: "Add contribution",
+      fields: [{ name: "amount", label: "Contribution amount", type: "number", min: 0.01, step: 0.01, value: "", full: true }],
+      onSubmit: values => {
+        fund.saved = Number(fund.saved || 0) + Math.max(0, Number(values.amount) || 0);
+        saveData(`${money(values.amount)} added to ${fund.name}`);
+        closeModal();
+        render();
+      }
+    });
+  }
+
+  function sprintCycleModal() {
+    const sprint = state.ninetyDay;
+    openModal({
+      title: "Edit your 90-day cycle",
+      kicker: "CHOOSE THE NEXT FOCUSED SEASON",
+      submitLabel: "Save cycle",
+      fields: [
+        { name: "cycleName", label: "Cycle name", value: sprint.cycleName, full: true, placeholder: "Q1: Build the Foundation" },
+        { name: "startDate", label: "Start date", type: "date", value: sprint.startDate, min: "2027-01-01", max: "2027-10-03" },
+        { name: "vision", label: "90-day vision", type: "textarea", value: sprint.vision, full: true },
+        { name: "why", label: "Why this cycle matters", type: "textarea", value: sprint.why, full: true },
+        { name: "accountability", label: "Accountability rhythm", type: "textarea", value: sprint.accountability, full: true },
+        { name: "reward", label: "Celebration or reward", type: "textarea", value: sprint.reward, full: true }
+      ],
+      onSubmit: values => {
+        state.ninetyDay = {
+          ...state.ninetyDay,
+          cycleName: values.cycleName.trim(),
+          startDate: values.startDate,
+          vision: values.vision.trim(),
+          why: values.why.trim(),
+          accountability: values.accountability.trim(),
+          reward: values.reward.trim()
+        };
+        saveData("90-day cycle updated");
+        closeModal();
+        render();
+      }
+    });
+  }
+
+  function sprintPhaseModal(phaseKey) {
+    const phase = state.ninetyDay.phases[phaseKey];
+    const meta = SPRINT_PHASES[phaseKey];
+    if (!phase || !meta) return;
+    openModal({
+      title: `${meta.title} phase`,
+      kicker: `${meta.range.toUpperCase()} PLAN`,
+      submitLabel: "Save phase",
+      fields: [
+        { name: "focus", label: "Main focus", type: "textarea", value: phase.focus, full: true },
+        { name: "milestone", label: "Milestone to reach", type: "textarea", value: phase.milestone, full: true },
+        { name: "success", label: "What success looks like", type: "textarea", value: phase.success, full: true }
+      ],
+      onSubmit: values => {
+        state.ninetyDay.phases[phaseKey] = {
+          ...phase,
+          focus: values.focus.trim(),
+          milestone: values.milestone.trim(),
+          success: values.success.trim()
+        };
+        saveData(`${meta.title} phase updated`);
+        closeModal();
+        render();
+      }
+    });
+  }
+
+  function sprintActionModal(phaseKey, action = null) {
+    const phase = state.ninetyDay.phases[phaseKey];
+    const editing = Boolean(action);
+    if (!phase) return;
+    openModal({
+      title: editing ? "Edit action step" : "New action step",
+      kicker: `${SPRINT_PHASES[phaseKey].title.toUpperCase()} PHASE`,
+      submitLabel: editing ? "Save action" : "Add action",
+      fields: [{ name: "title", label: "Action step", value: action?.title || "", full: true, placeholder: "What is the next concrete move?" }],
+      onSubmit: values => {
+        const record = { id: action?.id || uid(`sprint-${phaseKey}`), title: values.title.trim(), done: action?.done || false };
+        if (editing) phase.actions = phase.actions.map(item => item.id === action.id ? record : item);
+        else phase.actions.push(record);
+        saveData(editing ? "Action updated" : "Action added");
+        closeModal();
+        render();
+      }
+    });
+  }
+
+  function sprintWeekModal(index) {
+    const week = state.ninetyDay.weeks[index];
+    if (!week) return;
+    openModal({
+      title: `Week ${index + 1} plan`,
+      kicker: "PLAN THE WEEK, RECORD THE PROOF",
+      submitLabel: "Save week",
+      fields: [
+        { name: "focus", label: "Weekly focus", value: week.focus, full: true },
+        { name: "win", label: "Win, lesson, or checkpoint", type: "textarea", value: week.win || "", full: true, required: false, placeholder: "What do you want to remember from this week?" }
+      ],
+      onSubmit: values => {
+        state.ninetyDay.weeks[index] = { ...week, focus: values.focus.trim(), win: values.win?.trim() || "" };
+        saveData(`Week ${index + 1} updated`);
+        closeModal();
+        render();
+      }
+    });
+  }
+
+  function eventModal(event = null, presetDate = "") {
+    const editing = Boolean(event);
+    const defaultDate = presetDate || event?.date || `${calendarYear}-${String(calendarMonth + 1).padStart(2, "0")}-01`;
+    openModal({
+      title: editing ? "Edit calendar event" : "New calendar event",
+      kicker: "MAKE ROOM FOR WHAT MATTERS",
+      submitLabel: editing ? "Save event" : "Add to calendar",
+      fields: [
+        { name: "title", label: "Event title", value: event?.title || "", full: true, placeholder: "What is happening?" },
+        { name: "category", label: "Life area", type: "select", options: EVENT_CATEGORIES, value: event?.category || "Personal" },
+        { name: "date", label: "Date", type: "date", value: defaultDate, min: RANGE_START_KEY, max: RANGE_END_KEY },
+        { name: "time", label: "Time", type: "time", value: event?.time || "", required: false },
+        { name: "recurrence", label: "Repeat", type: "select", options: ["none", "weekly", "monthly"], value: event?.recurrence || "none" },
+        { name: "notes", label: "Notes", type: "textarea", value: event?.notes || "", full: true, required: false, placeholder: "Location, preparation, or anything you want to remember" }
+      ],
+      onSubmit: values => {
+        const record = {
+          id: event?.id || uid("event"),
+          title: values.title.trim(),
+          category: values.category,
+          date: values.date,
+          time: values.time || "",
+          recurrence: values.recurrence || "none",
+          notes: values.notes?.trim() || ""
+        };
+        if (editing) state.events = state.events.map(item => item.id === event.id ? record : item);
+        else state.events.push(record);
+        saveData(editing ? "Calendar event updated" : "Event added to your calendar");
+        closeModal();
+        render();
+      }
+    });
+  }
+
+  function habitModal(habit = null) {
+    const editing = Boolean(habit);
+    openModal({
+      title: editing ? "Edit habit" : "New gentle habit",
+      kicker: "SMALL ENOUGH TO REPEAT",
+      submitLabel: editing ? "Save habit" : "Add habit",
+      fields: [
+        { name: "name", label: "Habit name", value: habit?.name || "", full: true },
+        { name: "target", label: "Gentle weekly target", value: habit?.target || "3 times this week", full: true },
+        { name: "mini", label: "Low-energy version", value: habit?.mini || "", full: true, hint: "What still counts on a hard day?" }
+      ],
+      onSubmit: values => {
+        const record = { id: habit?.id || uid("habit"), name: values.name.trim(), target: values.target.trim(), mini: values.mini.trim(), checks: habit?.checks || [false, false, false, false, false, false, false] };
+        if (editing) state.habits = state.habits.map(item => item.id === habit.id ? record : item);
+        else state.habits.push(record);
+        saveData(editing ? "Habit updated" : "Habit added");
+        closeModal();
+        render();
+      }
+    });
+  }
+
+  function exportBackup() {
+    const payload = JSON.stringify({ exportedAt: new Date().toISOString(), app: "Mina HQ", section: "vision", data: state }, null, 2);
+    const blob = new Blob([payload], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `mina-hq-vision-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    showToast("Backup downloaded");
+  }
+
+  function closeSidebar() {
+    sidebar.classList.remove("open");
+    sidebarOverlay.classList.remove("show");
+  }
+
+  document.addEventListener("click", event => {
+    const routeButton = event.target.closest("[data-route]");
+    if (routeButton) {
+      navigate(routeButton.dataset.route);
+      return;
+    }
+
+    const actionButton = event.target.closest("[data-action]");
+    if (!actionButton) return;
+    const action = actionButton.dataset.action;
+
+    if (action === "close-modal") closeModal();
+    if (action === "add-event") eventModal();
+    if (action === "add-event-on-date") eventModal(null, actionButton.dataset.date);
+    if (action === "edit-event") {
+      const calendarEvent = state.events.find(item => item.id === actionButton.dataset.id);
+      if (calendarEvent) eventModal(calendarEvent);
+    }
+    if (action === "delete-event") {
+      const calendarEvent = state.events.find(item => item.id === actionButton.dataset.id);
+      if (calendarEvent && window.confirm(`Delete “${calendarEvent.title}”?${calendarEvent.recurrence !== "none" ? " This removes every occurrence." : ""}`)) {
+        state.events = state.events.filter(item => item.id !== calendarEvent.id);
+        saveData("Calendar event deleted");
+        render();
+      }
+    }
+    if (action === "calendar-view") {
+      calendarView = actionButton.dataset.view;
+      if (calendarView !== "agenda") calendarAgendaDate = "";
+      render();
+    }
+    if (action === "calendar-prev" && !(calendarYear === RANGE_START_YEAR && calendarMonth === 0)) {
+      calendarMonth -= 1;
+      if (calendarMonth < 0) { calendarMonth = 11; calendarYear -= 1; }
+      render();
+    }
+    if (action === "calendar-next" && !(calendarYear === RANGE_END_YEAR && calendarMonth === 11)) {
+      calendarMonth += 1;
+      if (calendarMonth > 11) { calendarMonth = 0; calendarYear += 1; }
+      render();
+    }
+    if (action === "calendar-year-prev" && calendarYear > RANGE_START_YEAR) { calendarYear -= 1; render(); }
+    if (action === "calendar-year-next" && calendarYear < RANGE_END_YEAR) { calendarYear += 1; render(); }
+    if (action === "open-calendar-month") {
+      calendarMonth = Number(actionButton.dataset.month) || 0;
+      calendarView = "month";
+      render();
+    }
+    if (action === "open-calendar-day") {
+      calendarYear = parseDateKey(actionButton.dataset.date).getFullYear();
+      calendarMonth = parseDateKey(actionButton.dataset.date).getMonth();
+      calendarView = "month";
+      render();
+    }
+    if (action === "open-agenda-date") {
+      calendarAgendaDate = actionButton.dataset.date;
+      calendarView = "agenda";
+      render();
+    }
+    if (action === "clear-agenda-date") {
+      calendarAgendaDate = "";
+      render();
+    }
+    if (action === "open-goal-from-calendar") {
+      const goalId = actionButton.dataset.goalId;
+      goalFilter = "All";
+      navigate("goals");
+      requestAnimationFrame(() => document.getElementById(`goal-${goalId}`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
+    }
+    if (action === "add-goal") goalModal(null, actionButton.dataset.category || "");
+    if (action === "edit-goal") goalModal(state.goals.find(goal => goal.id === actionButton.dataset.id));
+    if (action === "toggle-goal") {
+      const goal = state.goals.find(item => item.id === actionButton.dataset.id);
+      if (goal) {
+        const complete = goal.status === "complete" || Number(goal.progress) >= 100;
+        goal.status = complete ? "active" : "complete";
+        goal.progress = complete ? Math.min(90, Number(goal.progress) || 0) : 100;
+        saveData(complete ? "Goal reopened" : "Goal completed");
+        render();
+      }
+    }
+    if (action === "delete-goal") {
+      const goal = state.goals.find(item => item.id === actionButton.dataset.id);
+      if (goal && window.confirm(`Delete “${goal.title}”?`)) {
+        state.goals = state.goals.filter(item => item.id !== goal.id);
+        saveData("Goal deleted");
+        render();
+      }
+    }
+    if (action === "filter-goals") {
+      goalFilter = actionButton.dataset.filter;
+      render();
+    }
+    if (action === "edit-sprint-cycle") sprintCycleModal();
+    if (action === "edit-sprint-phase") sprintPhaseModal(actionButton.dataset.phase);
+    if (action === "add-sprint-action") sprintActionModal(actionButton.dataset.phase);
+    if (action === "edit-sprint-action") {
+      const phaseKey = actionButton.dataset.phase;
+      const sprintAction = state.ninetyDay.phases[phaseKey]?.actions.find(item => item.id === actionButton.dataset.id);
+      if (sprintAction) sprintActionModal(phaseKey, sprintAction);
+    }
+    if (action === "toggle-sprint-action") {
+      const sprintAction = state.ninetyDay.phases[actionButton.dataset.phase]?.actions.find(item => item.id === actionButton.dataset.id);
+      if (sprintAction) {
+        sprintAction.done = !sprintAction.done;
+        saveData(sprintAction.done ? "90-day action completed" : "90-day action reopened");
+        render();
+      }
+    }
+    if (action === "delete-sprint-action") {
+      const phaseKey = actionButton.dataset.phase;
+      const sprintAction = state.ninetyDay.phases[phaseKey]?.actions.find(item => item.id === actionButton.dataset.id);
+      if (sprintAction && window.confirm(`Delete “${sprintAction.title}”?`)) {
+        state.ninetyDay.phases[phaseKey].actions = state.ninetyDay.phases[phaseKey].actions.filter(item => item.id !== sprintAction.id);
+        saveData("90-day action deleted");
+        render();
+      }
+    }
+    if (action === "edit-sprint-week") sprintWeekModal(Number(actionButton.dataset.week));
+    if (action === "toggle-sprint-week") {
+      const index = Number(actionButton.dataset.week);
+      const week = state.ninetyDay.weeks[index];
+      if (week) {
+        week.done = !week.done;
+        saveData(week.done ? `Week ${index + 1} reviewed` : `Week ${index + 1} reopened`);
+        render();
+      }
+    }
+    if (action === "edit-year-vision") editYearVision();
+    if (action === "edit-vision") editVisionCategory(actionButton.dataset.category);
+    if (action === "add-fund") fundModal();
+    if (action === "edit-fund") fundModal(state.funds.find(fund => fund.id === actionButton.dataset.id));
+    if (action === "add-contribution") {
+      const fund = state.funds.find(item => item.id === actionButton.dataset.id);
+      if (fund) contributionModal(fund);
+    }
+    if (action === "toggle-milestone") {
+      const item = state.milestones[actionButton.dataset.section]?.find(milestone => milestone.id === actionButton.dataset.id);
+      if (item) {
+        item.done = !item.done;
+        saveData(item.done ? "Milestone completed" : "Milestone reopened");
+        render();
+      }
+    }
+    if (action === "toggle-habit") {
+      const habit = state.habits.find(item => item.id === actionButton.dataset.id);
+      const day = Number(actionButton.dataset.day);
+      if (habit && Number.isInteger(day)) {
+        habit.checks[day] = !habit.checks[day];
+        saveData("");
+        render();
+      }
+    }
+    if (action === "add-habit") habitModal();
+    if (action === "edit-habit") habitModal(state.habits.find(habit => habit.id === actionButton.dataset.id));
+    if (action === "export-backup") exportBackup();
+    if (action === "import-backup") backupFile.click();
+    if (action === "use-legacy") {
+      const legacy = readCache(LEGACY_KEY);
+      if (legacy && window.confirm("Replace the starter plan in Mina HQ with the Vision Hub data saved in this browser?")) {
+        state = mergeDefaults(legacy);
+        state.meta = { ...(state.meta || {}), imported: true };
+        saveData("Your Vision Hub data is in Mina HQ");
+        render();
+      }
+    }
+    if (action === "dismiss-banner") {
+      state.meta = { ...(state.meta || {}), bannerDismissed: true };
+      saveData("");
+      render();
+    }
+    if (action === "sign-out") {
+      if (dirty) pushNow();
+      openPromise = null;
+      signOut().then(() => showAuth("You're signed out."));
+    }
+    if (action === "change-password") passwordModal("Change password");
+    if (action === "load-starter") {
+      if (window.confirm("Replace your current entries with the original starter plan? Export a backup first if you want to keep them.")) {
+        state = clone(starterData);
+        saveData("Starter plan restored");
+        render();
+      }
+    }
+    if (action === "reset-data") {
+      if (window.confirm("Reset everything? This replaces your Vision data in Mina HQ with the starter plan on every device. Export a backup first if you want to keep it.")) {
+        state = clone(starterData);
+        saveData("Planner reset");
+        render();
+      }
+    }
+  });
+
+  document.addEventListener("change", event => {
+    const target = event.target;
+    if (target.id === "month-select") {
+      selectedMonth = target.value;
+      render();
+      return;
+    }
+    if (target.id === "calendar-filter") {
+      calendarFilter = target.value;
+      render();
+      return;
+    }
+    if (target.dataset.setting) {
+      const key = target.dataset.setting;
+      state.settings[key] = target.type === "checkbox" ? target.checked : target.value;
+      saveData("Preference saved");
+      render();
+      return;
+    }
+    if (target.dataset.action === "toggle-quarter-task") {
+      const task = state.quarters[target.dataset.quarter]?.find(item => item.id === target.dataset.id);
+      if (task) {
+        task.done = target.checked;
+        saveData("");
+      }
+    }
+  });
+
+  document.addEventListener("input", event => {
+    const target = event.target;
+    const section = target.dataset.reflection;
+    if (!section) return;
+    if (section === "monthly") {
+      monthlyRecord()[target.dataset.field] = target.value;
+    } else if (section === "quarterly") {
+      state.reflections.quarterly[target.dataset.quarter][target.dataset.field] = target.value;
+    } else if (section === "review") {
+      state.reflections.review[target.dataset.field] = target.value;
+    }
+    writeCache();
+    scheduleSync();
+  });
+
+  modalForm.addEventListener("submit", event => {
+    event.preventDefault();
+    if (!activeModalSubmit) return;
+    const values = Object.fromEntries(new FormData(modalForm).entries());
+    activeModalSubmit(values);
+  });
+
+  document.getElementById("modal-close").addEventListener("click", closeModal);
+  modalBackdrop.addEventListener("click", event => { if (event.target === modalBackdrop) closeModal(); });
+  document.addEventListener("keydown", event => { if (event.key === "Escape" && !modalBackdrop.hidden) closeModal(); });
+
+  document.getElementById("menu-button").addEventListener("click", () => {
+    sidebar.classList.add("open");
+    sidebarOverlay.classList.add("show");
+  });
+  document.getElementById("mobile-close").addEventListener("click", closeSidebar);
+  sidebarOverlay.addEventListener("click", closeSidebar);
+  document.getElementById("quick-add").addEventListener("click", () => goalModal());
+  document.getElementById("calm-toggle").addEventListener("click", () => {
+    state.settings.calm = !state.settings.calm;
+    saveData(state.settings.calm ? "Focus view on" : "Focus view off");
+    setTheme();
+  });
+
+  backupFile.addEventListener("change", async () => {
+    const file = backupFile.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      const imported = parsed.data || parsed;
+      if (!Array.isArray(imported.goals) || !Array.isArray(imported.habits)) throw new Error("Invalid backup");
+      state = mergeDefaults(imported);
+      state.meta = { ...(state.meta || {}), imported: true };
+      saveData("Your Vision Hub data is in Mina HQ");
+      render();
+    } catch (error) {
+      showToast("That file is not a valid Vision Hub backup");
+    } finally {
+      backupFile.value = "";
+    }
+  });
+
+  window.addEventListener("hashchange", () => {
+    const route = location.hash.slice(1);
+    if (validRoute(route)) {
+      currentRoute = route;
+      render();
+    }
+  });
+
+  // ---- Sign-in and start-up ----
+  const authScreen = document.getElementById("auth-screen");
+  const authForm = document.getElementById("auth-form");
+  const authError = document.getElementById("auth-error");
+  const bootScreen = document.getElementById("boot-screen");
+  const appShell = document.getElementById("app-shell");
+  let signedInEmail = "";
+  let appOpen = false;
+
+  function showAuth(message = "") {
+    appOpen = false;
+    appShell.hidden = true;
+    bootScreen.hidden = true;
+    authScreen.hidden = false;
+    authError.textContent = message;
+    authError.classList.toggle("is-info", Boolean(message) && !/couldn|wrong|invalid|missing|add your/i.test(message));
+  }
+
+  function passwordModal(title) {
+    openModal({
+      title,
+      kicker: "KEEP MINA HQ PRIVATE",
+      submitLabel: "Save password",
+      fields: [{ name: "password", label: "New password (8+ characters)", type: "password", value: "", full: true, min: undefined }],
+      onSubmit: async values => {
+        if (String(values.password || "").length < 8) { showToast("Use at least 8 characters"); return; }
+        try { await setPassword(values.password); closeModal(); showToast("Password saved"); }
+        catch (error) { showToast("Couldn't save the password. Try again."); }
+      }
+    });
+  }
+
+  let openPromise = null;
+  function openApp(user) {
+    if (openPromise && currentUserId === user.id) return openPromise;
+    openPromise = loadAndOpen(user);
+    return openPromise;
+  }
+
+  async function loadAndOpen(user) {
+    currentUserId = user.id;
+    signedInEmail = user.email || "";
+    CACHE_KEY = `mina-hq-vision-cache-${user.id}`;
+    authScreen.hidden = true;
+    bootScreen.hidden = false;
+    try {
+      const doc = await loadDoc("vision");
+      if (doc?.data && Array.isArray(doc.data.goals)) {
+        state = mergeDefaults(doc.data);
+        remoteUpdatedAt = doc.updated_at;
+        writeCache();
+        setStatus("synced");
+      } else {
+        state = readCache() || clone(starterData);
+        await pushNow();
+      }
+    } catch (error) {
+      console.warn("Could not reach the database", error);
+      state = readCache() || clone(starterData);
+      setStatus("offline");
+      retryTimer = setTimeout(pushNow, 15000);
+    }
+    await loadMoney();
+    bootScreen.hidden = true;
+    appShell.hidden = false;
+    appOpen = true;
+    if (!location.hash) history.replaceState(null, "", "#dashboard");
+    currentRoute = validRoute(location.hash.slice(1)) ? location.hash.slice(1) : "dashboard";
+    render();
+  }
+
+  // Pick up changes made on another device when you come back to this tab.
+  document.addEventListener("visibilitychange", async () => {
+    if (document.visibilityState !== "visible" || !appOpen || dirty || syncing || !modalBackdrop.hidden) return;
+    const typing = document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
+    if (typing) return;
+    try {
+      const doc = await loadDoc("vision");
+      if (doc?.data && doc.updated_at && doc.updated_at > remoteUpdatedAt && !dirty) {
+        state = mergeDefaults(doc.data);
+        remoteUpdatedAt = doc.updated_at;
+        writeCache();
+        render();
+        setStatus("synced");
+      }
+    } catch (error) { /* stay on the local copy */ }
+  });
+
+  window.addEventListener("beforeunload", event => {
+    if (dirty || syncing) { pushNow(); event.preventDefault(); event.returnValue = ""; }
+  });
+
+  authForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const email = document.getElementById("auth-email").value.trim();
+    const password = document.getElementById("auth-password").value;
+    if (!email || !password) { authError.textContent = "Enter your email and password."; return; }
+    const button = document.getElementById("auth-submit");
+    button.disabled = true;
+    button.textContent = "Signing in…";
+    try {
+      const user = await signIn(email, password);
+      await openApp(user);
+    } catch (error) {
+      showAuth(/invalid/i.test(error?.message || "") ? "That email or password is wrong." : "Couldn't sign in. Check your connection and try again.");
+    } finally {
+      button.disabled = false;
+      button.textContent = "Sign in";
+    }
+  });
+
+  document.getElementById("auth-reset").addEventListener("click", async () => {
+    const email = document.getElementById("auth-email").value.trim();
+    if (!email) { authError.textContent = "Type your email above first, then tap Forgot password."; return; }
+    try { await sendReset(email); showAuth("Check your email for a link to set a new password."); }
+    catch (error) { showAuth("Couldn't send the email. Try again in a minute."); }
+  });
+
+  async function boot() {
+    mountSections({ getState: () => state, e, navigate, openModal, closeModal, showToast, render, renderFundsBody, pageIntro, setStatus, isOpen: () => appOpen });
+    if (!configured) {
+      showAuth("Add your Supabase project URL and anon key in js/config.js, then reload.");
+      document.getElementById("auth-submit").disabled = true;
+      return;
+    }
+    sb.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY" && session?.user) {
+        openApp(session.user).then(() => passwordModal("Set a new password"));
+      }
+    });
+    bootScreen.hidden = false;
+    authScreen.hidden = true;
+    const user = await currentUser().catch(() => null);
+    if (user) await openApp(user);
+    else showAuth();
+  }
+
+  boot();
+

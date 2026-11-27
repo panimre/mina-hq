@@ -40,3 +40,11 @@ In Safari, open the address → Share → **Add to Home Screen**.
 - `js/app.js`: Vision Hub, calendar, dashboard
 - `js/sections.js`: the EndoChat and Content placeholders (replaced in later phases)
 - `setup-phase1.sql`: the database table
+
+---
+
+# Phase 2: Money
+
+1. Supabase → **SQL Editor** → paste all of `setup-phase2.sql` → **Run**.
+2. GitHub → your `mina-hq` repo → **Add file → Upload files** → drag in everything from this folder again (index.html, css, js…). GitHub replaces the old files. → **Commit changes**.
+3. Wait a minute, open Mina HQ, and go to **Money**. Check the **Bills list** first, then tap **Enter today's balances**.

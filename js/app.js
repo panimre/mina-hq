@@ -1,6 +1,7 @@
 
 import { configured, sb, currentUser, signIn, signOut, sendReset, setPassword, loadDoc, saveDoc } from "./db.js";
 import { mountSections, sectionRoutes, dashboardSectionsCard } from "./sections.js";
+import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
 
 
   const LEGACY_KEY = "ermina-2027-vision-hub-v1";
@@ -636,6 +637,12 @@ import { mountSections, sectionRoutes, dashboardSectionsCard } from "./sections.
     };
   }
 
+  // A fund linked to the Money section's Savings account shows that balance.
+  function fundSaved(fund) {
+    const linked = fund ? linkedSaved(fund.id) : null;
+    return linked === null ? Number(fund?.saved || 0) : linked;
+  }
+
   function progressBar(value) {
     const safe = Math.max(0, Math.min(100, Number(value) || 0));
     return `<div class="progress-track" aria-label="${safe}% complete"><div class="progress-fill" style="width:${safe}%"></div></div>`;
@@ -671,7 +678,6 @@ import { mountSections, sectionRoutes, dashboardSectionsCard } from "./sections.
       goals: renderGoals,
       ninety: renderNinetyDay,
       calendar: renderCalendar,
-      money: renderMoney,
       career: () => renderFocusPage("career"),
       business: () => renderFocusPage("business"),
       home: () => renderFocusPage("home"),
@@ -708,7 +714,7 @@ import { mountSections, sectionRoutes, dashboardSectionsCard } from "./sections.
 
   function renderDashboard() {
     const completed = state.goals.filter(goal => goal.status === "complete" || Number(goal.progress) >= 100).length;
-    const saved = state.funds.reduce((total, fund) => total + Number(fund.saved || 0), 0);
+    const saved = state.funds.reduce((total, fund) => total + fundSaved(fund), 0);
     const target = state.funds.reduce((total, fund) => total + Number(fund.target || 0), 0);
     const checkIns = state.habits.reduce((total, habit) => total + habit.checks.filter(Boolean).length, 0);
     const nextGoals = [...state.goals]
@@ -797,8 +803,8 @@ import { mountSections, sectionRoutes, dashboardSectionsCard } from "./sections.
             <h3 class="card-title">Fund the freedom</h3>
             <p class="card-subtitle">Your savings plan is about choices, not perfection.</p>
             <div style="margin-top:18px">
-              <div class="progress-label"><span>${e(state.funds[0]?.name || "Savings")}</span><span>${e(money(state.funds[0]?.saved || 0))} / ${e(money(state.funds[0]?.target || 0))}</span></div>
-              ${progressBar(state.funds[0]?.target ? (state.funds[0].saved / state.funds[0].target) * 100 : 0)}
+              <div class="progress-label"><span>${e(state.funds[0]?.name || "Savings")}</span><span>${e(money(fundSaved(state.funds[0])))} / ${e(money(state.funds[0]?.target || 0))}</span></div>
+              ${progressBar(state.funds[0]?.target ? (fundSaved(state.funds[0]) / state.funds[0].target) * 100 : 0)}
             </div>
             <button class="btn btn-soft btn-small" data-route="money" type="button" style="margin-top:16px">Open savings plan</button>
           </section>
@@ -966,36 +972,35 @@ import { mountSections, sectionRoutes, dashboardSectionsCard } from "./sections.
       </article>`;
   }
 
-  function renderMoney() {
+  function renderFundsBody() {
     const totalTarget = state.funds.reduce((sum, fund) => sum + Number(fund.target || 0), 0);
-    const totalSaved = state.funds.reduce((sum, fund) => sum + Number(fund.saved || 0), 0);
+    const totalSaved = state.funds.reduce((sum, fund) => sum + fundSaved(fund), 0);
     const remaining = Math.max(0, totalTarget - totalSaved);
     const funds = state.funds.map(fund => {
-      const percentage = fund.target ? Math.round((fund.saved / fund.target) * 100) : 0;
-      const months = Math.max(1, Math.ceil((new Date(`${fund.deadline}T12:00:00`) - new Date("2027-01-01T12:00:00")) / (1000 * 60 * 60 * 24 * 30.4)));
-      const monthly = Math.max(0, (fund.target - fund.saved) / months);
+      const saved = fundSaved(fund);
+      const linked = isLinkedFund(fund.id);
+      const percentage = fund.target ? Math.round((saved / fund.target) * 100) : 0;
+      const months = Math.max(1, Math.ceil((new Date(`${fund.deadline}T12:00:00`) - new Date()) / (1000 * 60 * 60 * 24 * 30.4)));
+      const monthly = Math.max(0, (fund.target - saved) / months);
       return `
         <article class="fund-card">
           <div class="card-header"><span class="category-chip">${e(fund.priority)} priority</span><button class="icon-text-button" data-action="edit-fund" data-id="${e(fund.id)}" type="button">Edit</button></div>
           <h3 class="card-title" style="margin-top:12px">${e(fund.name)}</h3>
-          <div class="fund-amount">${e(money(fund.saved))}<span>of ${e(money(fund.target))}</span></div>
+          <div class="fund-amount">${e(money(saved))}<span>of ${e(money(fund.target))}</span></div>
           ${progressBar(percentage)}
-          <div class="fund-stats"><div class="fund-stat"><span>Remaining</span><strong>${e(money(Math.max(0, fund.target - fund.saved)))}</strong></div><div class="fund-stat"><span>Monthly pace</span><strong>${e(money(monthly))}</strong></div></div>
-          <button class="btn btn-soft btn-small" data-action="add-contribution" data-id="${e(fund.id)}" type="button" style="margin-top:14px">＋ Add contribution</button>
+          <div class="fund-stats"><div class="fund-stat"><span>Remaining</span><strong>${e(money(Math.max(0, fund.target - saved)))}</strong></div><div class="fund-stat"><span>Monthly pace</span><strong>${e(money(monthly))}</strong></div></div>
+          ${linked ? `<p class="linked-note">Linked to your Savings account in Weekly Plan</p>` : `<button class="btn btn-soft btn-small" data-action="add-contribution" data-id="${e(fund.id)}" type="button" style="margin-top:14px">＋ Add contribution</button>`}
         </article>`;
     }).join("");
 
     return `
-      <section class="page">
-        ${pageIntro("MONEY WITH A PURPOSE", "Money & savings ◈", "Build breathing room for your goals, your home, your business, and your joy.", `<button class="btn btn-primary" data-action="add-fund" type="button">＋ New savings fund</button>`)}
+        <div class="inline-actions" style="justify-content:flex-end;margin-bottom:14px"><button class="btn btn-primary btn-small" data-action="add-fund" type="button">＋ New savings fund</button></div>
         <div class="money-summary">
           <article class="money-total"><p class="metric-label">Target across funds</p><strong>${e(money(totalTarget))}</strong><p>The full savings plan</p></article>
-          <article class="money-total"><p class="metric-label">Saved so far</p><strong>${e(money(totalSaved))}</strong><p>Amounts you have entered</p></article>
+          <article class="money-total"><p class="metric-label">Saved so far</p><strong>${e(money(totalSaved))}</strong><p>Across all funds</p></article>
           <article class="money-total"><p class="metric-label">Remaining gap</p><strong>${e(money(remaining))}</strong><p>Still left to fund</p></article>
         </div>
-        <div class="fund-list">${funds || `<div class="empty-state" style="grid-column:1/-1"><div><div class="empty-icon">◈</div><h3>Your first fund starts here</h3><p>Name what you are saving for and give it a realistic target.</p></div></div>`}</div>
-        <p class="privacy-note" style="margin-top:18px"><strong>Planning note:</strong> This is a personal planning tool. It is not connected to your bank and does not move money.</p>
-      </section>`;
+        <div class="fund-list">${funds || `<div class="empty-state" style="grid-column:1/-1"><div><div class="empty-icon">◈</div><h3>Your first fund starts here</h3><p>Name what you are saving for and give it a realistic target.</p></div></div>`}</div>`;
   }
 
   function renderCalendar() {
@@ -1303,7 +1308,7 @@ import { mountSections, sectionRoutes, dashboardSectionsCard } from "./sections.
 
   function renderReview() {
     const completedGoals = state.goals.filter(goal => goal.status === "complete" || Number(goal.progress) >= 100).length;
-    const savings = state.funds.reduce((sum, fund) => sum + Number(fund.saved || 0), 0);
+    const savings = state.funds.reduce((sum, fund) => sum + fundSaved(fund), 0);
     const habitChecks = state.habits.reduce((sum, habit) => sum + habit.checks.filter(Boolean).length, 0);
     const milestones = Object.values(state.milestones).flat();
     const completedMilestones = milestones.filter(item => item.done).length;
@@ -1372,6 +1377,12 @@ import { mountSections, sectionRoutes, dashboardSectionsCard } from "./sections.
 
   function fieldHtml(field) {
     const full = field.full ? " full" : "";
+    if (field.type === "checkbox") {
+      return `<label class="form-group full check-row"><input type="checkbox" name="${e(field.name)}" value="1" ${field.value ? "checked" : ""} /><span>${e(field.label)}</span></label>`;
+    }
+    if (field.type === "note") {
+      return `<p class="form-group full form-hint">${e(field.label)}</p>`;
+    }
     const required = field.required === false ? "" : " required";
     if (field.type === "textarea") {
       return `<label class="form-group${full}"><span class="form-label">${e(field.label)}</span><textarea class="textarea-control" name="${e(field.name)}"${required} placeholder="${e(field.placeholder || "")}">${e(field.value ?? "")}</textarea>${field.hint ? `<span class="form-hint">${e(field.hint)}</span>` : ""}</label>`;
@@ -2037,6 +2048,7 @@ import { mountSections, sectionRoutes, dashboardSectionsCard } from "./sections.
       setStatus("offline");
       retryTimer = setTimeout(pushNow, 15000);
     }
+    await loadMoney();
     bootScreen.hidden = true;
     appShell.hidden = false;
     appOpen = true;
@@ -2093,7 +2105,7 @@ import { mountSections, sectionRoutes, dashboardSectionsCard } from "./sections.
   });
 
   async function boot() {
-    mountSections({ getState: () => state, e, navigate });
+    mountSections({ getState: () => state, e, navigate, openModal, closeModal, showToast, render, renderFundsBody, pageIntro, setStatus, isOpen: () => appOpen });
     if (!configured) {
       showAuth("Add your Supabase project URL and anon key in js/config.js, then reload.");
       document.getElementById("auth-submit").disabled = true;

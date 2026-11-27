@@ -2747,3 +2747,72 @@ a.nav-item { color: inherit; text-decoration: none; }
   .hq-tile { min-height: 118px; }
   .import-banner .inline-actions .btn { flex: 1 1 100%; }
 }
+
+/* ===== Money ===== */
+.check-row { display: flex !important; flex-direction: row; align-items: center; gap: 10px; font-size: 0.86rem; }
+.check-row input { width: 20px; height: 20px; accent-color: var(--green-700); }
+.linked-note { margin: 14px 0 0; padding: 8px 11px; border-radius: 10px; background: var(--acc-soft, #e3eef5); color: #3f6f8f; font-size: 0.76rem; font-weight: 700; }
+.hq-tile.is-warn { border-top-color: #c0392b; }
+.hq-tile.is-warn .hq-tile-detail { color: #9b2c22; font-weight: 700; }
+
+.money-tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; margin: 0 0 18px; padding: 4px; border: 1px solid var(--line); border-radius: 13px; background: var(--paper); box-shadow: var(--shadow-soft); }
+.money-tab { min-height: 38px; padding: 8px 15px; border: 0; border-radius: 9px; background: transparent; cursor: pointer; font-size: 0.86rem; font-weight: 750; color: var(--ink-soft); }
+.money-tab.on { background: var(--acc-soft); color: var(--acc); }
+.money-setup { border-top: 4px solid var(--acc); }
+
+.m-nav { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+.m-wk { flex: 1; text-align: center; }
+.m-wk strong { display: block; font-family: Georgia, serif; font-size: 1.35rem; font-weight: 500; }
+.m-wk small { color: var(--ink-soft); font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
+.m-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(280px, 0.8fr); gap: 18px; align-items: start; }
+.m-main, .m-side { display: grid; gap: 14px; }
+.m-side { position: sticky; top: 92px; }
+.m-hero { display: grid; gap: 4px; padding: 20px 22px; border-radius: var(--radius-lg); background: var(--acc); color: #fff; box-shadow: var(--shadow-soft); }
+.m-hero-lbl { font-size: 0.72rem; font-weight: 780; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.85; }
+.m-hero strong { font-family: Georgia, serif; font-size: 3rem; font-weight: 500; line-height: 1; }
+.m-hero span:last-child { font-size: 0.86rem; opacity: 0.92; }
+.m-alert { padding: 12px 14px; border-radius: 12px; background: #fbe3e1; color: #9b2c22; font-size: 0.86rem; font-weight: 650; }
+.m-add { width: 100%; min-height: 48px; }
+.m-sec { padding: 16px 18px; }
+.m-h { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 0 0 6px; font-family: Georgia, serif; font-size: 1.15rem; font-weight: 500; }
+.m-h span { color: var(--ink-soft); font-family: Inter, sans-serif; font-size: 0.8rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.m-h span.in { color: #2f7a4f; }
+.m-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.m-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 10px 0; border-top: 1px solid var(--line); }
+.m-row:first-child { border-top: 0; }
+.m-list .m-row:not(.has-check) { grid-template-columns: 56px minmax(0, 1fr) auto; }
+.m-sec > .m-list .m-row:not(:has(.m-day)) { grid-template-columns: minmax(0, 1fr) auto; }
+.m-row.has-check { grid-template-columns: 28px 52px minmax(0, 1fr) auto; }
+.m-check { width: 22px; height: 22px; margin: 0; accent-color: var(--acc); align-self: center; }
+.m-day { color: var(--ink-soft); font-size: 0.72rem; font-weight: 750; text-transform: uppercase; letter-spacing: 0.04em; }
+.m-what { min-width: 0; overflow-wrap: anywhere; font-size: 0.9rem; font-weight: 620; }
+.m-acct { display: block; margin-top: 2px; color: var(--ink-soft); font-size: 0.74rem; font-weight: 500; }
+.m-amt { font-variant-numeric: tabular-nums; font-size: 0.9rem; font-weight: 650; white-space: nowrap; }
+.m-amt.in { color: #2f7a4f; }
+.m-row.done .m-what, .m-row.done .m-amt, .m-row.skip .m-what, .m-row.skip .m-amt { color: var(--ink-soft); text-decoration: line-through; }
+.m-row.skip .m-acct, .m-row.done .m-acct { text-decoration: none; }
+.m-tag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 6px; background: var(--acc-soft); color: var(--acc); font-size: 0.64rem; font-weight: 780; letter-spacing: 0.05em; text-transform: uppercase; vertical-align: 1px; text-decoration: none; }
+.m-tag.chg { background: #fbeed8; color: #a15c00; }
+.m-edit { margin-left: 6px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--acc); cursor: pointer; font-size: 0.7rem; font-weight: 700; text-decoration: none; }
+.m-empty { margin: 4px 0; color: var(--ink-soft); font-size: 0.86rem; }
+.m-bal { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 10px; }
+.m-chip { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fffefa; }
+.m-chip span { color: var(--ink-soft); font-size: 0.68rem; font-weight: 750; letter-spacing: 0.06em; text-transform: uppercase; }
+.m-chip strong { font-variant-numeric: tabular-nums; font-size: 1.02rem; }
+.m-chip.neg strong { color: #b3261e; }
+.m-low { display: flex; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 10px 12px; border-radius: 12px; font-size: 0.84rem; font-weight: 650; }
+.m-low.ok { background: #dff2e8; color: #1d7a4f; }
+.m-low.warn { background: #fbeed8; color: #a15c00; }
+.m-low.bad { background: #fbe3e1; color: #b3261e; }
+.m-months summary { cursor: pointer; font-family: Georgia, serif; font-size: 1.1rem; }
+.m-months table { width: 100%; margin-top: 10px; border-collapse: collapse; font-size: 0.8rem; }
+.m-months th, .m-months td { padding: 6px 4px; border-top: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
+.m-months th:first-child, .m-months td:first-child { text-align: left; }
+.m-months th { border-top: 0; color: var(--ink-soft); font-size: 0.7rem; }
+.m-months td.neg { color: #b3261e; font-weight: 700; }
+@media (max-width: 900px) { .m-grid { grid-template-columns: 1fr; } .m-side { position: static; } }
+@media (max-width: 640px) {
+  .m-nav { flex-wrap: wrap; } .m-nav .btn { order: 4; width: 100%; }
+  .money-tabs { display: flex; width: 100%; } .money-tab { flex: 1; padding: 8px 6px; font-size: 0.8rem; }
+  .m-hero strong { font-size: 2.5rem; }
+}

@@ -47,3 +47,19 @@ export async function saveDoc(key, value) {
   if (error) throw error;
   return updated_at;
 }
+
+// Single-document private tables (e.g. hq_money): one row per user.
+export async function loadPrivate(table) {
+  const { data, error } = await sb.from(table).select("data, updated_at").maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+export async function savePrivate(table, value) {
+  const user = await currentUser();
+  if (!user) throw new Error("Signed out");
+  const updated_at = new Date().toISOString();
+  const { error } = await sb.from(table).upsert({ user_id: user.id, data: value, updated_at }, { onConflict: "user_id" });
+  if (error) throw error;
+  return updated_at;
+}

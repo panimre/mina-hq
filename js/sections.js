@@ -1,10 +1,13 @@
 // Mina HQ sections that are joining in later phases, plus the dashboard "Your HQ" card.
 // Each later phase replaces its placeholder here with the real section.
 
+import { mountMoney, renderMoneyPage, moneySummary } from "./money.js";
+
 let ctx = { getState: () => ({}), e: value => String(value ?? ""), navigate: () => {} };
 
 export function mountSections(context) {
   ctx = context;
+  mountMoney(context);
 }
 
 const IB_URL = "https://panimre.github.io/ib-command-center/";
@@ -49,6 +52,7 @@ function renderComingSoon(key) {
 }
 
 export const sectionRoutes = {
+  money: () => renderMoneyPage(),
   endochat: () => renderComingSoon("endochat"),
   content: () => renderComingSoon("content")
 };
@@ -56,9 +60,6 @@ export const sectionRoutes = {
 export function dashboardSectionsCard() {
   const state = ctx.getState();
   const e = ctx.e;
-  const funds = state.funds || [];
-  const saved = funds.reduce((sum, fund) => sum + Number(fund.saved || 0), 0);
-  const target = funds.reduce((sum, fund) => sum + Number(fund.target || 0), 0);
   const money = value => new Intl.NumberFormat("en-US", { style: "currency", currency: state.settings?.currency || "USD", maximumFractionDigits: 0 }).format(value);
   const mbm = state.milestones?.business || [];
   const mbmDone = mbm.filter(item => item.done).length;
@@ -78,7 +79,12 @@ export function dashboardSectionsCard() {
     <section class="content-card hq-card">
       <div class="card-header"><div><p class="section-kicker">YOUR HQ</p><h3 class="card-title">Everything at a glance</h3></div></div>
       <div class="hq-tiles">
-        ${tile({ accent: "acc-money", icon: "◈", label: "Money", value: money(saved), detail: target ? `saved of ${money(target)} · weekly budget joins next` : "Weekly budget joins next", route: "money" })}
+        ${(() => {
+          const ms = moneySummary();
+          if (!ms) return tile({ accent: "acc-money", icon: "◈", label: "Money", value: "Set up", detail: "Enter today's balances to start your weekly plan", route: "money" });
+          const detail = ms.negative ? `Heads up: ${ms.negative.account === "B" ? "Bills" : ms.negative.account === "E" ? "Everyday" : "Mortgage"} dips below $0 on ${new Date(ms.negative.date + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : `gas & food left · ${ms.movesDone}/${ms.moves} moves done this week`;
+          return tile({ accent: "acc-money" + (ms.negative ? " is-warn" : ""), icon: "◈", label: "Money", value: money(ms.left), detail, route: "money" });
+        })()}
         ${tile({ accent: "acc-mbm", icon: "◆", label: "Made by Mina", value: `${mbmDone}/${mbm.length}`, detail: "milestones · inventory and orders join soon", route: "business" })}
         ${tile({ accent: "acc-endo", icon: "🎙", label: "EndoChat", value: "Studio", detail: "Episodes, scripts and guests", route: "endochat", soon: true })}
         ${tile({ accent: "acc-content", icon: "✎", label: "Content", value: "6 brands", detail: "One posting calendar", route: "content", soon: true })}

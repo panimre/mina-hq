@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#315e4f" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Mina HQ" />
+    <meta name="description" content="Ermina's private life dashboard." />
+    <title>Mina HQ</title>
+    <link rel="stylesheet" href="css/hq.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to planner</a>
+
+    <!-- Sign-in -->
+    <div class="auth-screen" id="auth-screen">
+      <form class="auth-card" id="auth-form" novalidate>
+        <div class="brand-mark" aria-hidden="true">EP</div>
+        <h1>Mina <span>HQ</span></h1>
+        <p class="auth-sub">Private. Sign in to open your dashboard.</p>
+        <label class="form-group"><span class="form-label">Email</span><input class="text-control" id="auth-email" type="email" autocomplete="username" required /></label>
+        <label class="form-group"><span class="form-label">Password</span><input class="text-control" id="auth-password" type="password" autocomplete="current-password" required /></label>
+        <p class="auth-error" id="auth-error" role="alert"></p>
+        <button class="btn btn-primary auth-submit" id="auth-submit" type="submit">Sign in</button>
+        <button class="auth-link" id="auth-reset" type="button">Forgot password?</button>
+      </form>
+    </div>
+
+    <!-- Loading -->
+    <div class="boot-screen" id="boot-screen" hidden><div class="brand-mark" aria-hidden="true">EP</div><p id="boot-msg">Opening Mina HQ…</p></div>
+
+    <div class="app-shell" id="app-shell" hidden>
+      <aside class="sidebar" id="sidebar" aria-label="Mina HQ navigation">
+        <div class="brand">
+          <button class="mobile-close" id="mobile-close" type="button" aria-label="Close menu">×</button>
+          <p class="eyebrow">Your whole life, one place</p>
+          <div class="brand-mark" aria-hidden="true">EP</div>
+          <h1>Mina<br /><span>HQ</span></h1>
+          <p>Dream it. Plan it. Live it.</p>
+        </div>
+
+        <nav class="nav-list" id="nav-list">
+          <button class="nav-item active" data-route="dashboard" type="button"><span>✦</span> Dashboard</button>
+          <button class="nav-item" data-route="calendar" type="button"><span>▦</span> Calendar</button>
+
+          <p class="nav-label">2027 vision</p>
+          <button class="nav-item" data-route="vision" type="button"><span>♡</span> 2027 Vision</button>
+          <button class="nav-item" data-route="goals" type="button"><span>◎</span> Goals & Action Plans</button>
+          <button class="nav-item" data-route="ninety" type="button"><span>◐</span> 30·60·90 Plan</button>
+
+          <p class="nav-label">Build the life</p>
+          <button class="nav-item acc-money" data-route="money" type="button"><span>◈</span> Money</button>
+          <button class="nav-item" data-route="career" type="button"><span>✧</span> Career & Learning</button>
+          <button class="nav-item acc-mbm" data-route="business" type="button"><span>◆</span> Made by Mina</button>
+          <button class="nav-item acc-endo" data-route="endochat" type="button"><span>🎙</span> EndoChat <em class="nav-soon">Soon</em></button>
+          <button class="nav-item acc-content" data-route="content" type="button"><span>✎</span> Content <em class="nav-soon">Soon</em></button>
+          <button class="nav-item" data-route="home" type="button"><span>⌂</span> Home Projects</button>
+          <button class="nav-item" data-route="wellness" type="button"><span>☼</span> Wellness & Self-Care</button>
+          <button class="nav-item" data-route="relationships" type="button"><span>♥</span> Relationships</button>
+          <button class="nav-item" data-route="travel" type="button"><span>✈</span> Travel & Experiences</button>
+
+          <p class="nav-label">Reflect & reset</p>
+          <button class="nav-item" data-route="habits" type="button"><span>✓</span> Habit Tracker</button>
+          <button class="nav-item" data-route="monthly" type="button"><span>☾</span> Monthly Reset</button>
+          <button class="nav-item" data-route="quarterly" type="button"><span>✺</span> Quarterly Reset</button>
+          <button class="nav-item" data-route="review" type="button"><span>❀</span> 2027 Review</button>
+
+          <p class="nav-label">Work</p>
+          <a class="nav-item" href="https://panimre.github.io/ib-command-center/" target="_blank" rel="noopener"><span>↗</span> IB Command Center</a>
+          <button class="nav-item" data-route="settings" type="button"><span>⚙</span> Settings & Backup</button>
+        </nav>
+
+        <div class="sidebar-note">
+          <strong>Keep going gently.</strong>
+          <p>Progress counts even when it is quiet.</p>
+        </div>
+      </aside>
+
+      <div class="sidebar-overlay" id="sidebar-overlay"></div>
+
+      <section class="workspace">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button class="menu-button" id="menu-button" type="button" aria-label="Open menu">☰</button>
+            <div>
+              <p class="topbar-kicker">ERMINA PIERRE · MINA HQ</p>
+              <p class="save-status" id="save-status"><span></span> Synced</p>
+            </div>
+          </div>
+          <div class="topbar-actions">
+            <button class="pill-button" id="calm-toggle" type="button" aria-pressed="false">☘ Focus view</button>
+            <button class="icon-button" id="quick-add" type="button" aria-label="Add a goal">＋</button>
+          </div>
+        </header>
+
+        <main id="main-content" tabindex="-1">
+          <div id="app" aria-live="polite"></div>
+        </main>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="modal-backdrop" hidden>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <header class="modal-header">
+          <div>
+            <p class="eyebrow" id="modal-kicker">Add to your year</p>
+            <h2 id="modal-title">New goal</h2>
+          </div>
+          <button class="modal-close" id="modal-close" type="button" aria-label="Close dialog">×</button>
+        </header>
+        <form id="modal-form" class="modal-form"></form>
+      </section>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <input id="backup-file" type="file" accept="application/json,.json" hidden />
+
+    <script type="module" src="js/app.js"></script>
+  </body>
+</html>

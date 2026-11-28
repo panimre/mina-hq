@@ -9,7 +9,7 @@
     <meta name="apple-mobile-web-app-title" content="Mina HQ" />
     <meta name="description" content="Ermina's private life dashboard." />
     <title>Mina HQ</title>
-    <link rel="stylesheet" href="hq.css?v=2" />
+    <link rel="stylesheet" href="hq.css?v=8" />
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to planner</a>
@@ -43,6 +43,8 @@
 
         <nav class="nav-list" id="nav-list">
           <button class="nav-item active" data-route="dashboard" type="button"><span>✦</span> Dashboard</button>
+          <button class="nav-item" data-route="today" type="button"><span>☀</span> Today</button>
+          <button class="nav-item" data-route="notebook" type="button"><span>✍︎</span> Notebook</button>
           <button class="nav-item" data-route="calendar" type="button"><span>▦</span> Calendar</button>
 
           <p class="nav-label">2027 vision</p>
@@ -54,8 +56,9 @@
           <button class="nav-item acc-money" data-route="money" type="button"><span>◈</span> Money</button>
           <button class="nav-item" data-route="career" type="button"><span>✧</span> Career & Learning</button>
           <button class="nav-item acc-mbm" data-route="business" type="button"><span>◆</span> Made by Mina</button>
-          <button class="nav-item acc-endo" data-route="endochat" type="button"><span>🎙</span> EndoChat <em class="nav-soon">Soon</em></button>
-          <button class="nav-item acc-content" data-route="content" type="button"><span>✎</span> Content <em class="nav-soon">Soon</em></button>
+          <button class="nav-item acc-brands" data-route="brands" type="button"><span>✦</span> Brands</button>
+          <a class="nav-item acc-endo" href="endochat.html"><span>🎙</span> EndoChat</a>
+          <a class="nav-item acc-content" href="content.html"><span>✎</span> Content</a>
           <button class="nav-item" data-route="home" type="button"><span>⌂</span> Home Projects</button>
           <button class="nav-item" data-route="wellness" type="button"><span>☼</span> Wellness & Self-Care</button>
           <button class="nav-item" data-route="relationships" type="button"><span>♥</span> Relationships</button>
@@ -117,6 +120,6 @@
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <input id="backup-file" type="file" accept="application/json,.json" hidden />
 
-    <script type="module" src="app.js?v=2"></script>
+    <script type="module" src="app.js?v=8"></script>
   </body>
 </html>

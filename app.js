@@ -1,7 +1,10 @@
 
 import { configured, sb, currentUser, signIn, signOut, sendReset, setPassword, loadDoc, saveDoc } from "./db.js";
 import { mountSections, sectionRoutes, dashboardSectionsCard } from "./sections.js";
-import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
+import { loadMoney, linkedSaved, isLinkedFund, moneyOnDate } from "./money.js";
+import { initInk, inkBlock, mountInk, deleteInkPage } from "./ink.js";
+import { loadContent, contentPosts, markContentPosted, onContentChange } from "./content-data.js";
+import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
 
 
   const LEGACY_KEY = "ermina-2027-vision-hub-v1";
@@ -11,7 +14,7 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
     "July", "August", "September", "October", "November", "December"
   ];
   const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-  const CATEGORIES = [
+  const LIFE_CATEGORIES = [
     "Career & Learning",
     "Made by Mina",
     "Money & Savings",
@@ -20,7 +23,11 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
     "Relationships",
     "Travel"
   ];
-  const EVENT_CATEGORIES = [...CATEGORIES, "Personal"];
+  const BRANDS = ["EndoChat", "Master The Material", "IB Unity", "Mina Tutors Me", "Bossy Fit By Mina", "Moments of Mina"];
+  const CATEGORIES = [...LIFE_CATEGORIES, ...BRANDS];
+  const QUARTERS = ["Q1", "Q2", "Q3", "Q4"];
+  const GOAL_STATUSES = [["notstarted", "Not started"], ["active", "In progress"], ["onhold", "On hold"], ["complete", "Done"]];
+  const EVENT_CATEGORIES = [...CATEGORIES, "Content", "Personal"];
   const TODAY = new Date();
   const RANGE_START_YEAR = TODAY.getFullYear();
   const RANGE_END_YEAR = Math.max(TODAY.getFullYear() + 1, 2027);
@@ -41,7 +48,13 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
     "Home": { icon: "⌂", route: "home", short: "Home" },
     "Wellness": { icon: "☼", route: "wellness", short: "Wellness" },
     "Relationships": { icon: "♥", route: "relationships", short: "Relationships" },
-    "Travel": { icon: "✈", route: "travel", short: "Travel" }
+    "Travel": { icon: "✈", route: "travel", short: "Travel" },
+    "EndoChat": { icon: "🎙", route: "brands", short: "EndoChat", brand: true },
+    "Master The Material": { icon: "▲", route: "brands", short: "MTM", brand: true },
+    "IB Unity": { icon: "◉", route: "brands", short: "IB Unity", brand: true },
+    "Mina Tutors Me": { icon: "∑", route: "brands", short: "Tutoring", brand: true },
+    "Bossy Fit By Mina": { icon: "✦", route: "brands", short: "Bossy Fit", brand: true },
+    "Moments of Mina": { icon: "✿", route: "brands", short: "Moments", brand: true }
   };
 
   const starterData = {
@@ -335,10 +348,18 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
   let currentUserId = null;
   let currentRoute = validRoute(location.hash.slice(1)) ? location.hash.slice(1) : "dashboard";
   let goalFilter = "All";
+  let goalQuarter = "All";
+  let goalView = (() => { try { return localStorage.getItem("mina-hq-goal-view") || "cards"; } catch (_) { return "cards"; } })();
+  let goalDetailId = null;
+  let brandTab = BRANDS[0];
   let selectedMonth = "January";
   let calendarYear = TODAY.getFullYear();
   let calendarMonth = TODAY.getMonth();
   let calendarView = "month";
+  let dayKey = "";
+  let inkQuarter = "Q1";
+  let notebookPageId = null;
+  let endoCache = null, endoLoading = false, endoLoadedAt = 0;
   let calendarFilter = "All";
   let calendarAgendaDate = "";
   let activeModalSubmit = null;
@@ -398,7 +419,10 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
         quarterly: { ...base.reflections.quarterly, ...(saved.reflections?.quarterly || {}) },
         review: { ...base.reflections.review, ...(saved.reflections?.review || {}) }
       },
-      quarters: { ...base.quarters, ...(saved.quarters || {}) }
+      quarters: { ...base.quarters, ...(saved.quarters || {}) },
+      days: saved.days && typeof saved.days === "object" ? saved.days : {},
+      notebook: Array.isArray(saved.notebook) ? saved.notebook : [],
+      goals: (Array.isArray(saved.goals) ? saved.goals : base.goals).map(goal => ({ ...goal, steps: Array.isArray(goal.steps) ? goal.steps : [] }))
     };
   }
 
@@ -471,11 +495,14 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
   }
 
   function validRoute(route) {
-    return ["dashboard", "vision", "goals", "ninety", "calendar", "money", "career", "business", "home", "wellness", "relationships", "travel", "habits", "monthly", "quarterly", "review", "settings", ...Object.keys(sectionRoutes)].includes(route);
+    return ["dashboard", "vision", "goals", "ninety", "calendar", "money", "career", "business", "home", "wellness", "relationships", "travel", "habits", "monthly", "quarterly", "review", "settings", "brands", "today", "notebook", ...Object.keys(sectionRoutes)].includes(route);
   }
 
   function navigate(route) {
     if (!validRoute(route)) route = "dashboard";
+    if (route !== "goals") goalDetailId = null;
+    if (route === "today") dayKey = toDateKey(new Date());
+    if (route !== "notebook") notebookPageId = null;
     currentRoute = route;
     if (location.hash !== `#${route}`) history.pushState(null, "", `#${route}`);
     render();
@@ -527,6 +554,8 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
       "Travel": "travel",
       "Personal": "personal"
     };
+    if (BRANDS.includes(category)) return "brand";
+    if (category === "Content") return "content";
     return classes[category] || "personal";
   }
 
@@ -573,11 +602,24 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
         category: goal.category,
         notes: goal.nextAction,
         source: "goal",
-        completed: goal.status === "complete" || Number(goal.progress) >= 100,
+        completed: goalDone(goal),
         occurrenceId: `deadline-${goal.id}`
       }));
     const customEvents = (state.events || []).flatMap(expandCalendarEvent);
-    return [...goalEvents, ...customEvents]
+    const contentEvents = (contentPosts() || []).map(post => ({
+      id: post.id,
+      title: `${post.icon} ${post.title}`,
+      date: post.date,
+      occurrenceDate: post.date,
+      time: post.time,
+      category: "Content",
+      notes: `${post.brandName} · ${post.status}${post.platforms.length ? " · " + post.platforms.join(", ") : ""}`,
+      source: post.source,
+      href: post.href,
+      completed: post.status === "Posted",
+      occurrenceId: `content-${post.id}`
+    }));
+    return [...goalEvents, ...customEvents, ...contentEvents]
       .filter(event => event.occurrenceDate && event.occurrenceDate >= RANGE_START_KEY && event.occurrenceDate <= RANGE_END_KEY)
       .sort((a, b) => a.occurrenceDate.localeCompare(b.occurrenceDate) || String(a.time || "").localeCompare(String(b.time || "")));
   }
@@ -661,9 +703,37 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
   }
 
   function categoryProgress(category) {
-    const goals = state.goals.filter(goal => goal.category === category);
+    const list = Array.isArray(category) ? category : [category];
+    const goals = state.goals.filter(goal => list.includes(goal.category));
     if (!goals.length) return 0;
-    return Math.round(goals.reduce((total, goal) => total + Number(goal.progress || 0), 0) / goals.length);
+    return Math.round(goals.reduce((total, goal) => total + goalProgress(goal), 0) / goals.length);
+  }
+
+  // ---------- Goals: steps, quarters, status ----------
+  function goalSteps(goal) { return Array.isArray(goal.steps) ? goal.steps : []; }
+  function goalProgress(goal) {
+    const steps = goalSteps(goal);
+    if (steps.length) return Math.round(steps.filter(step => step.done).length / steps.length * 100);
+    return Math.max(0, Math.min(100, Number(goal.progress) || 0));
+  }
+  function goalDone(goal) { return goal.status === "complete" || goalProgress(goal) >= 100; }
+  function goalStatus(goal) { return goalDone(goal) ? "complete" : (goal.status === "complete" ? "active" : (goal.status || "active")); }
+  function statusLabel(key) { return (GOAL_STATUSES.find(item => item[0] === key) || GOAL_STATUSES[1])[1]; }
+  function planYear() { return Number(state.profile?.year) || 2027; }
+  function quarterOfDate(value) {
+    if (!value) return "";
+    const date = parseDateKey(value);
+    if (date.getFullYear() !== planYear()) return "";
+    return QUARTERS[Math.floor(date.getMonth() / 3)];
+  }
+  function currentQuarter() {
+    const now = new Date();
+    return now.getFullYear() === planYear() ? QUARTERS[Math.floor(now.getMonth() / 3)] : (now.getFullYear() < planYear() ? "Q1" : "Q4");
+  }
+  function stepQuarter(step) { return step.quarter || quarterOfDate(step.due) || ""; }
+  function quarterStats(goal, quarter) {
+    const steps = goalSteps(goal).filter(step => stepQuarter(step) === quarter);
+    return { total: steps.length, done: steps.filter(step => step.done).length };
   }
 
   function render() {
@@ -679,12 +749,15 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
       ninety: renderNinetyDay,
       calendar: renderCalendar,
       career: () => renderFocusPage("career"),
-      business: () => renderFocusPage("business"),
+      business: () => renderMbmPage(renderFocusPage("business", true)),
       home: () => renderFocusPage("home"),
       wellness: () => renderFocusPage("wellness"),
       relationships: () => renderFocusPage("relationships"),
       travel: () => renderFocusPage("travel"),
       habits: renderHabits,
+      brands: renderBrands,
+      today: () => renderDayPage("today"),
+      notebook: renderNotebook,
       monthly: renderMonthly,
       quarterly: renderQuarterly,
       review: renderReview,
@@ -692,6 +765,7 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
       ...sectionRoutes
     };
     app.innerHTML = (routes[currentRoute] || renderDashboard)();
+    mountInk(app);
   }
 
   function legacyFound() {
@@ -713,12 +787,12 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
   }
 
   function renderDashboard() {
-    const completed = state.goals.filter(goal => goal.status === "complete" || Number(goal.progress) >= 100).length;
+    const completed = state.goals.filter(goalDone).length;
     const saved = state.funds.reduce((total, fund) => total + fundSaved(fund), 0);
     const target = state.funds.reduce((total, fund) => total + Number(fund.target || 0), 0);
     const checkIns = state.habits.reduce((total, habit) => total + habit.checks.filter(Boolean).length, 0);
     const nextGoals = [...state.goals]
-      .filter(goal => goal.status !== "complete" && Number(goal.progress) < 100)
+      .filter(goal => !goalDone(goal) && goalStatus(goal) !== "onhold")
       .sort((a, b) => String(a.deadline).localeCompare(String(b.deadline)))
       .slice(0, 4);
     const nextMilestone = nextGoals[0];
@@ -727,20 +801,16 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
     const upcomingEvents = getCalendarEvents().filter(event => event.occurrenceDate >= calendarStart).slice(0, 5);
     const sprint = sprintStats();
 
-    const pulse = CATEGORIES.map(category => {
-      const meta = categoryMeta[category];
-      const progress = categoryProgress(category);
-      return `
+    const pulse = [...LIFE_CATEGORIES.map(category => [categoryMeta[category].icon + " " + categoryMeta[category].short, categoryProgress(category)]), ["✦ Brands", categoryProgress(BRANDS)]].map(([label, progress]) => `
         <div>
-          <div class="progress-label"><span>${meta.icon} ${e(meta.short)}</span><span>${progress}%</span></div>
+          <div class="progress-label"><span>${e(label)}</span><span>${progress}%</span></div>
           ${progressBar(progress)}
-        </div>`;
-    }).join("");
+        </div>`).join("");
 
     const nextItems = nextGoals.map(goal => {
       const meta = categoryMeta[goal.category] || { icon: "◎" };
       return `
-        <article class="next-item">
+        <article class="next-item click-row" data-action="open-goal" data-id="${e(goal.id)}">
           <div class="next-icon">${meta.icon}</div>
           <div><h4>${e(goal.title)}</h4><p>${e(goal.nextAction)}</p></div>
           <span class="date-chip">${e(formatDate(goal.deadline).replace(", 2027", ""))}</span>
@@ -856,17 +926,192 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
       </section>`;
   }
 
+  function goalCategorySelect() {
+    const opt = value => `<option value="${e(value)}" ${goalFilter === value ? "selected" : ""}>${e(value === "All" ? "All areas" : value === "Brands" ? "All brands" : value)}</option>`;
+    return `<select class="select-control goal-select" id="goal-filter" aria-label="Filter by area">${opt("All")}<optgroup label="Life">${LIFE_CATEGORIES.map(opt).join("")}</optgroup><optgroup label="Brands">${opt("Brands")}${BRANDS.map(opt).join("")}</optgroup></select>`;
+  }
+
+  function filteredGoals() {
+    let list = state.goals;
+    if (goalFilter === "Brands") list = list.filter(goal => BRANDS.includes(goal.category));
+    else if (goalFilter !== "All") list = list.filter(goal => goal.category === goalFilter);
+    if (goalQuarter !== "All") list = list.filter(goal => goalSteps(goal).some(step => stepQuarter(step) === goalQuarter) || quarterOfDate(goal.deadline) === goalQuarter);
+    return list;
+  }
+
+  function quarterFocusCard() {
+    const q = goalQuarter === "All" ? currentQuarter() : goalQuarter;
+    const due = [];
+    state.goals.forEach(goal => goalSteps(goal).forEach(step => { if (stepQuarter(step) === q && !step.done) due.push({ goal, step }); }));
+    due.sort((a, b) => String(a.step.due || "9").localeCompare(String(b.step.due || "9")));
+    const all = state.goals.reduce((acc, goal) => { const st = quarterStats(goal, q); acc.total += st.total; acc.done += st.done; return acc; }, { total: 0, done: 0 });
+    const pct = all.total ? Math.round(all.done / all.total * 100) : 0;
+    return `
+      <section class="content-card goal-quarter-card">
+        <div class="card-header"><div><p class="section-kicker">${q} ${planYear()}${q === currentQuarter() ? " · THIS QUARTER" : ""}</p><h3 class="card-title">Steps due in ${q}</h3></div><span class="soft-chip">${all.done}/${all.total} done</span></div>
+        ${progressBar(pct)}
+        <div class="compact-list" style="margin-top:12px">${due.slice(0, 6).map(({ goal, step }) => `
+          <article class="compact-item">
+            <button class="milestone-check" data-action="toggle-step" data-goal="${e(goal.id)}" data-id="${e(step.id)}" type="button" aria-label="Mark step done"></button>
+            <div class="click-row" data-action="open-goal" data-id="${e(goal.id)}"><h4>${e(step.title)}</h4><p>${e(goal.title)}${step.due ? ` · due ${e(formatDate(step.due).replace(`, ${planYear()}`, ""))}` : ""}</p></div>
+          </article>`).join("") || `<div class="empty-state compact"><div><p>Nothing open for ${q}. Open a goal and tag its steps with a quarter.</p></div></div>`}</div>
+        ${due.length > 6 ? `<p class="habit-footnote">+ ${due.length - 6} more open steps in ${q}</p>` : ""}
+      </section>`;
+  }
+
   function renderGoals() {
-    const filters = ["All", ...CATEGORIES].map(category => `
-      <button class="filter-button ${goalFilter === category ? "active" : ""}" data-action="filter-goals" data-filter="${e(category)}" type="button">${e(category)}</button>`).join("");
-    const visibleGoals = goalFilter === "All" ? state.goals : state.goals.filter(goal => goal.category === goalFilter);
-    const cards = visibleGoals.map(goalCard).join("");
+    if (goalDetailId && state.goals.some(goal => goal.id === goalDetailId)) return renderGoalDetail(goalDetailId);
+    goalDetailId = null;
+    const visibleGoals = filteredGoals();
+    const views = [["cards", "Cards"], ["board", "Board"], ["timeline", "Timeline"]].map(([key, label]) => `<button class="calendar-view-button ${goalView === key ? "active" : ""}" data-action="goal-view" data-view="${key}" type="button" aria-pressed="${goalView === key}">${label}</button>`).join("");
+    const quarters = ["All", ...QUARTERS].map(q => `<button class="filter-button ${goalQuarter === q ? "active" : ""}" data-action="goal-quarter" data-quarter="${q}" type="button">${q === "All" ? "All year" : q}</button>`).join("");
+    let body = "";
+    if (goalView === "board") body = goalBoard(visibleGoals);
+    else if (goalView === "timeline") body = goalTimeline(visibleGoals);
+    else body = `<div class="goals-grid">${visibleGoals.map(goalCard).join("") || `<div class="empty-state" style="grid-column:1/-1"><div><div class="empty-icon">◎</div><h3>No goals here yet</h3><p>Add one goal with a clear reason and first step.</p><button class="btn btn-primary" data-action="add-goal" data-category="${e(BRANDS.includes(goalFilter) || LIFE_CATEGORIES.includes(goalFilter) ? goalFilter : "")}" type="button">Add a goal</button></div></div>`}</div>`;
 
     return `
       <section class="page">
-        ${pageIntro("BIG DREAMS, DOABLE STEPS", "Goals & action plans ✨", "Every goal keeps its why, next action, deadline, measure of success, and progress together.", `<button class="btn btn-primary" data-action="add-goal" type="button">＋ New goal</button>`)}
-        <div class="goal-toolbar"><div class="filter-row">${filters}</div><span class="soft-chip">${visibleGoals.length} goals shown</span></div>
-        <div class="goals-grid">${cards || `<div class="empty-state" style="grid-column:1/-1"><div><div class="empty-icon">◎</div><h3>No goals here yet</h3><p>Add one small goal with a clear reason and first step.</p><button class="btn btn-primary" data-action="add-goal" type="button">Add a goal</button></div></div>`}</div>
+        ${pageIntro("BIG DREAMS, DOABLE STEPS", "Goals & action plans ✨", "Break each goal into steps, tag them by quarter, and watch progress fill in on its own.", `<button class="btn btn-primary" data-action="add-goal" data-category="${e(BRANDS.includes(goalFilter) || LIFE_CATEGORIES.includes(goalFilter) ? goalFilter : "")}" type="button">＋ New goal</button>`)}
+        ${quarterFocusCard()}
+        <div class="goal-toolbar">
+          <div class="filter-row">${goalCategorySelect()}${quarters}</div>
+          <div class="calendar-view-toggle" role="group" aria-label="Goal view">${views}</div>
+        </div>
+        <p class="goal-count"><span class="soft-chip">${visibleGoals.length} goal${visibleGoals.length === 1 ? "" : "s"} shown</span></p>
+        ${body}
+      </section>`;
+  }
+
+  function goalBoard(goals) {
+    const cols = GOAL_STATUSES.map(([key, label]) => {
+      const list = goals.filter(goal => goalStatus(goal) === key);
+      return `
+        <div class="goal-col" data-goal-col="${key}">
+          <h4>${e(label)}<span>${list.length}</span></h4>
+          ${list.map(goal => {
+            const meta = categoryMeta[goal.category] || { icon: "◎" };
+            const p = goalProgress(goal);
+            return `<article class="goal-bcard" draggable="true" data-goal-card="${e(goal.id)}" data-action="open-goal" data-id="${e(goal.id)}">
+              <small>${meta.icon} ${e(goal.category)}</small>
+              <b>${e(goal.title)}</b>
+              ${progressBar(p)}
+              <small>${p}% · due ${e(formatDate(goal.deadline))}</small>
+              <select class="select-control goal-status-select" data-goal-status="${e(goal.id)}" aria-label="Status">${GOAL_STATUSES.map(([k, l]) => `<option value="${k}" ${k === key ? "selected" : ""}>${l}</option>`).join("")}</select>
+            </article>`;
+          }).join("") || `<p class="goal-col-empty">Drop goals here</p>`}
+        </div>`;
+    }).join("");
+    return `<p class="habit-footnote" style="margin:0 0 10px">Drag a card to another column on a computer, or change its status with the menu on the card.</p><div class="goal-board">${cols}</div>`;
+  }
+
+  function goalTimeline(goals) {
+    const year = planYear();
+    const cq = currentQuarter();
+    const head = `<div class="tl-row tl-head"><div class="tl-goal">Goal</div>${QUARTERS.map(q => `<div class="tl-q ${q === cq && new Date().getFullYear() === year ? "now" : ""}">${q}<small>${["Jan–Mar", "Apr–Jun", "Jul–Sep", "Oct–Dec"][QUARTERS.indexOf(q)]}</small></div>`).join("")}</div>`;
+    const sorted = [...goals].sort((a, b) => String(a.deadline || "9").localeCompare(String(b.deadline || "9")));
+    const rows = sorted.map(goal => {
+      const meta = categoryMeta[goal.category] || { icon: "◎" };
+      const dq = quarterOfDate(goal.deadline);
+      return `<div class="tl-row">
+        <div class="tl-goal click-row" data-action="open-goal" data-id="${e(goal.id)}"><b>${meta.icon} ${e(goal.title)}</b><small>${goalProgress(goal)}% · ${e(statusLabel(goalStatus(goal)))}</small></div>
+        ${QUARTERS.map(q => {
+          const st = quarterStats(goal, q);
+          const pct = st.total ? Math.round(st.done / st.total * 100) : 0;
+          return `<div class="tl-cell ${st.total ? "has" : ""} ${st.total && st.done === st.total ? "full" : ""}">${st.total ? `<span class="tl-bar"><i style="width:${pct}%"></i></span><small>${st.done}/${st.total} steps</small>` : ""}${dq === q ? `<span class="tl-flag" title="Deadline ${e(formatDate(goal.deadline))}">🏁 ${e(formatDate(goal.deadline).replace(`, ${year}`, ""))}</span>` : ""}</div>`;
+        }).join("")}
+      </div>`;
+    }).join("");
+    return `<div class="goal-timeline">${head}${rows || `<div class="empty-state"><div><p>No goals to show.</p></div></div>`}</div>
+      <p class="habit-footnote">Each cell shows the steps tagged for that quarter. 🏁 marks the goal's deadline. Deadlines outside ${year} don't show a flag.</p>`;
+  }
+
+  function renderGoalDetail(id) {
+    const goal = state.goals.find(item => item.id === id);
+    const meta = categoryMeta[goal.category] || { icon: "◎" };
+    const p = goalProgress(goal);
+    const steps = goalSteps(goal);
+    const status = goalStatus(goal);
+    const groups = [...QUARTERS, ""].map(q => {
+      const list = steps.filter(step => stepQuarter(step) === q).sort((a, b) => String(a.due || "9").localeCompare(String(b.due || "9")));
+      if (!list.length && !q) return "";
+      const st = { total: list.length, done: list.filter(step => step.done).length };
+      return `
+        <section class="content-card step-group ${q && q === currentQuarter() ? "is-current" : ""}">
+          <div class="card-header"><div><p class="section-kicker">${q ? `${q} ${planYear()}${q === currentQuarter() ? " · THIS QUARTER" : ""}` : "NO QUARTER YET"}</p><h3 class="card-title">${q ? ["January – March", "April – June", "July – September", "October – December"][QUARTERS.indexOf(q)] : "Unscheduled steps"}</h3></div><span class="soft-chip">${st.done}/${st.total}</span></div>
+          ${st.total ? progressBar(Math.round(st.done / st.total * 100)) : ""}
+          <div class="step-list">${list.map(step => `
+            <div class="step-item ${step.done ? "done" : ""}">
+              <button class="milestone-check ${step.done ? "checked" : ""}" data-action="toggle-step" data-goal="${e(goal.id)}" data-id="${e(step.id)}" type="button" aria-label="${step.done ? "Mark not done" : "Mark done"}">${step.done ? "✓" : ""}</button>
+              <div class="step-copy"><strong>${e(step.title)}</strong>${step.due ? `<span>Due ${e(formatDate(step.due))}</span>` : ""}${step.notes ? `<span>${e(step.notes)}</span>` : ""}</div>
+              <button class="icon-text-button" data-action="edit-step" data-goal="${e(goal.id)}" data-id="${e(step.id)}" type="button">Edit</button>
+            </div>`).join("") || `<p class="goal-col-empty">No steps in ${q} yet.</p>`}</div>
+          ${q ? `<button class="btn btn-soft btn-small" data-action="add-step" data-goal="${e(goal.id)}" data-quarter="${q}" type="button" style="margin-top:10px">＋ Add ${q} step</button>` : ""}
+        </section>`;
+    }).join("");
+
+    return `
+      <section class="page">
+        <button class="icon-text-button back-link" data-action="close-goal" type="button">← All goals</button>
+        <section class="content-card goal-detail-head">
+          <div class="goal-detail-top">
+            <div style="flex:1;min-width:220px">
+              <div class="status-row"><span class="category-chip">${meta.icon} ${e(goal.category)}</span><span class="date-chip">Due ${e(formatDate(goal.deadline))}</span></div>
+              <h2 class="goal-detail-title">${e(goal.title)}</h2>
+              <p>${e(goal.why || "")}</p>
+            </div>
+            <div class="sprint-hero-meter goal-meter" style="--sprint-progress:${p * 3.6}deg"><div><strong>${p}%</strong><span>${steps.length ? "from steps" : "manual"}</span></div></div>
+          </div>
+          <div class="sprint-plan-grid">
+            <div class="sprint-plan-block"><span>Measure of success</span><p>${e(goal.measure || "—")}</p></div>
+            <div class="sprint-plan-block"><span>Next best step</span><p>${e(goal.nextAction || "—")}</p></div>
+            <div class="sprint-plan-block"><span>Status</span><select class="select-control" data-goal-status="${e(goal.id)}" aria-label="Status">${GOAL_STATUSES.map(([k, l]) => `<option value="${k}" ${k === status ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+          </div>
+          <div class="quarter-strip">${QUARTERS.map(q => { const st = quarterStats(goal, q); return `<div class="${q === currentQuarter() ? "now" : ""}"><span>${q}</span><strong>${st.total ? `${st.done}/${st.total}` : "—"}</strong>${progressBar(st.total ? st.done / st.total * 100 : 0)}</div>`; }).join("")}</div>
+          <div class="inline-actions" style="margin-top:14px">
+            <button class="btn btn-primary btn-small" data-action="add-step" data-goal="${e(goal.id)}" data-quarter="${currentQuarter()}" type="button">＋ Add step</button>
+            <button class="btn btn-secondary btn-small" data-action="edit-goal" data-id="${e(goal.id)}" type="button">Edit goal</button>
+            <button class="btn btn-soft btn-small" data-action="delete-goal" data-id="${e(goal.id)}" type="button">Delete</button>
+          </div>
+          ${steps.length ? "" : `<p class="habit-footnote">Add steps and the progress fills in on its own. Until then, it uses the % you set when editing the goal.</p>`}
+        </section>
+        <div class="step-groups">${groups}</div>
+      </section>`;
+  }
+
+  function renderBrands() {
+    if (!BRANDS.includes(brandTab)) brandTab = BRANDS[0];
+    const tabs = BRANDS.map(brand => {
+      const goals = state.goals.filter(goal => goal.category === brand);
+      return `<button class="filter-button ${brandTab === brand ? "active" : ""}" data-action="brand-tab" data-brand="${e(brand)}" type="button">${categoryMeta[brand].icon} ${e(brand)} <span class="tab-count">${goals.length}</span></button>`;
+    }).join("");
+    const goals = state.goals.filter(goal => goal.category === brandTab);
+    const q = currentQuarter();
+    const qSteps = [];
+    goals.forEach(goal => goalSteps(goal).forEach(step => { if (stepQuarter(step) === q) qSteps.push({ goal, step }); }));
+    const overview = BRANDS.map(brand => {
+      const p = categoryProgress(brand); const n = state.goals.filter(goal => goal.category === brand).length;
+      return `<button class="brand-mini ${brand === brandTab ? "active" : ""}" data-action="brand-tab" data-brand="${e(brand)}" type="button"><span>${categoryMeta[brand].icon}</span><b>${e(categoryMeta[brand].short)}</b><small>${n ? `${n} goal${n === 1 ? "" : "s"} · ${p}%` : "No goals yet"}</small>${progressBar(p)}</button>`;
+    }).join("");
+    return `
+      <section class="page">
+        ${pageIntro("GROW WHAT YOU OWN", "Brands ✦", "Goals for each of your brands, broken into steps by quarter.", `<button class="btn btn-primary" data-action="add-goal" data-category="${e(brandTab)}" type="button">＋ ${e(categoryMeta[brandTab].short)} goal</button>`)}
+        <div class="brand-overview">${overview}</div>
+        <div class="filter-row brand-tabs">${tabs}</div>
+        <div class="two-col" style="margin-top:14px">
+          <section class="content-card">
+            <div class="card-header"><div><p class="section-kicker">${e(brandTab.toUpperCase())}</p><h3 class="card-title">Goals</h3></div><span class="soft-chip">${categoryProgress(brandTab)}% overall</span></div>
+            <div class="goals-grid single">${goals.map(goalCard).join("") || `<div class="empty-state"><div><div class="empty-icon">${categoryMeta[brandTab].icon}</div><h3>No ${e(brandTab)} goals yet</h3><p>Add one clear result for this brand, then break it into quarterly steps.</p><button class="btn btn-primary" data-action="add-goal" data-category="${e(brandTab)}" type="button">Add a goal</button></div></div>`}</div>
+          </section>
+          <section class="content-card">
+            <div class="card-header"><div><p class="section-kicker">${q} ${planYear()}</p><h3 class="card-title">This quarter's steps</h3></div><span class="soft-chip">${qSteps.filter(x => x.step.done).length}/${qSteps.length}</span></div>
+            <div class="step-list">${qSteps.map(({ goal, step }) => `
+              <div class="step-item ${step.done ? "done" : ""}">
+                <button class="milestone-check ${step.done ? "checked" : ""}" data-action="toggle-step" data-goal="${e(goal.id)}" data-id="${e(step.id)}" type="button" aria-label="Toggle step">${step.done ? "✓" : ""}</button>
+                <div class="step-copy click-row" data-action="open-goal" data-id="${e(goal.id)}"><strong>${e(step.title)}</strong><span>${e(goal.title)}${step.due ? ` · due ${e(formatDate(step.due))}` : ""}</span></div>
+              </div>`).join("") || `<p class="goal-col-empty">No ${q} steps for ${e(brandTab)} yet.</p>`}</div>
+          </section>
+        </div>
       </section>`;
   }
 
@@ -952,22 +1197,28 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
 
   function goalCard(goal) {
     const meta = categoryMeta[goal.category] || { icon: "◎" };
-    const complete = goal.status === "complete" || Number(goal.progress) >= 100;
+    const complete = goalDone(goal);
+    const status = goalStatus(goal);
+    const p = goalProgress(goal);
+    const steps = goalSteps(goal);
+    const doneSteps = steps.filter(step => step.done).length;
+    const nextStep = steps.filter(step => !step.done).sort((a, b) => String(a.due || "9").localeCompare(String(b.due || "9")))[0];
     return `
-      <article class="goal-card ${complete ? "complete" : ""}" id="goal-${e(goal.id)}">
+      <article class="goal-card ${complete ? "complete" : ""} status-${status}" id="goal-${e(goal.id)}">
         <div class="card-header">
           <span class="category-chip">${meta.icon} ${e(goal.category)}</span>
-          <span class="status-chip ${complete ? "done" : ""}">${complete ? "Complete" : "In progress"}</span>
+          <span class="status-chip ${complete ? "done" : ""}">${e(statusLabel(status))}</span>
         </div>
-        <h3>${e(goal.title)}</h3>
-        <p>${e(goal.why)}</p>
-        <div class="goal-meta"><span class="date-chip">Due ${e(formatDate(goal.deadline))}</span><span class="soft-chip">${e(goal.measure)}</span></div>
-        <div class="goal-progress-row"><div>${progressBar(goal.progress)}</div><strong>${Math.max(0, Math.min(100, Number(goal.progress) || 0))}%</strong></div>
-        <div class="goal-next"><span>Next best step</span>${e(goal.nextAction)}</div>
+        <h3 class="click-row" data-action="open-goal" data-id="${e(goal.id)}">${e(goal.title)}</h3>
+        ${goal.why ? `<p>${e(goal.why)}</p>` : ""}
+        <div class="goal-meta"><span class="date-chip">Due ${e(formatDate(goal.deadline))}</span>${steps.length ? `<span class="soft-chip">${doneSteps}/${steps.length} steps</span>` : ""}${goal.measure ? `<span class="soft-chip">${e(goal.measure)}</span>` : ""}</div>
+        <div class="goal-progress-row"><div>${progressBar(p)}</div><strong>${p}%</strong></div>
+        <div class="goal-quarters">${QUARTERS.map(q => { const st = quarterStats(goal, q); return `<span class="${st.total ? (st.done === st.total ? "full" : "has") : ""} ${q === currentQuarter() ? "now" : ""}" title="${q}: ${st.done}/${st.total} steps">${q}${st.total ? ` ${st.done}/${st.total}` : ""}</span>`; }).join("")}</div>
+        ${nextStep || goal.nextAction ? `<div class="goal-next"><span>${nextStep ? "Next step" : "Next best step"}</span>${e(nextStep ? nextStep.title : goal.nextAction)}</div>` : `<div class="goal-next"><span>Get started</span>Open this goal and add its first step.</div>`}
         <div class="goal-actions">
+          <button class="icon-text-button" data-action="open-goal" data-id="${e(goal.id)}" type="button">Open</button>
           <button class="icon-text-button" data-action="edit-goal" data-id="${e(goal.id)}" type="button">Edit</button>
           <button class="icon-text-button" data-action="toggle-goal" data-id="${e(goal.id)}" type="button">${complete ? "Reopen" : "Mark complete"}</button>
-          <button class="icon-text-button" data-action="delete-goal" data-id="${e(goal.id)}" type="button">Delete</button>
         </div>
       </article>`;
   }
@@ -1003,15 +1254,159 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
         <div class="fund-list">${funds || `<div class="empty-state" style="grid-column:1/-1"><div><div class="empty-icon">◈</div><h3>Your first fund starts here</h3><p>Name what you are saving for and give it a realistic target.</p></div></div>`}</div>`;
   }
 
+  // ---------- Daily planner ----------
+  function dayRecord(key, create = false) {
+    if (!state.days) state.days = {};
+    if (!state.days[key] && create) state.days[key] = { top3: ["", "", ""], top3done: [false, false, false], todos: [], notes: "", gratitude: "", win: "", tomorrow: "", mood: 0, energy: 0 };
+    const rec = state.days[key];
+    if (rec) { rec.top3 = rec.top3 || ["", "", ""]; rec.top3done = rec.top3done || [false, false, false]; rec.todos = rec.todos || []; }
+    return rec || { top3: ["", "", ""], top3done: [false, false, false], todos: [], notes: "", gratitude: "", win: "", tomorrow: "", mood: 0, energy: 0 };
+  }
+  function shiftKey(key, n) { const d = parseDateKey(key); d.setDate(d.getDate() + n); return toDateKey(d); }
+  function longDate(key) { return parseDateKey(key).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }); }
+  function weekdayIndexMon(key) { return (parseDateKey(key).getDay() + 6) % 7; }
+  function inThisWeek(key) {
+    const now = new Date(); const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7), 12);
+    const d = parseDateKey(key); return d >= monday && d < new Date(monday.getTime() + 7 * 864e5);
+  }
+
+  async function loadEndo(force = false) {
+    if (endoLoading || (!force && endoCache && Date.now() - endoLoadedAt < 5 * 60 * 1000)) return;
+    endoLoading = true;
+    try {
+      const { data, error } = await sb.from("hq_endochat").select("coll,id,data").in("coll", ["tasks", "episodes", "sessions", "posts"]);
+      if (error) throw error;
+      endoCache = data || [];
+      endoLoadedAt = Date.now();
+      if (appOpen && (currentRoute === "today" || (currentRoute === "calendar" && calendarView === "day"))) render();
+    } catch (_) { endoCache = endoCache || []; }
+    finally { endoLoading = false; }
+  }
+  function endoOnDate(key) {
+    if (!endoCache) return null;
+    const out = [];
+    endoCache.forEach(({ coll, id, data: d }) => {
+      if (!d) return;
+      if (coll === "tasks" && d.due === key) out.push({ icon: d.done ? "✓" : "☐", title: d.title, detail: `Launch task · ${d.phase || ""}`, href: "endochat.html#launch", done: d.done });
+      if (coll === "episodes" && d.release === key) out.push({ icon: "🚀", title: `Release ${d.season} · Ep ${d.num}: ${d.title}`, detail: d.status || "", href: `endochat.html#ep-${id}` });
+      if (coll === "episodes" && d.recordDate === key) out.push({ icon: "🎙", title: `Record ${d.season} · Ep ${d.num}`, detail: d.title, href: `endochat.html#ep-${id}` });
+      if (coll === "sessions" && d.date === key) out.push({ icon: "🎙", title: d.title || "Recording session", detail: d.completed ? "Recorded" : `${(d.episodeIds || []).length} episodes`, href: "endochat.html#recording" });
+      if (coll === "posts" && d.date === key) out.push({ icon: "📣", title: d.title || "Post", detail: `${d.platform || ""}${d.time ? " · " + d.time : ""} · ${d.approval || "Draft"}`, href: "endochat.html#marketing" });
+    });
+    return out;
+  }
+
+  function renderDayPage() {
+    return `
+      <section class="page">
+        ${pageIntro("ONE DAY AT A TIME", "Today ☀", "Your priorities, to-dos and reflection, with everything else in Mina HQ that lands on this day.", `<button class="btn btn-primary" data-action="add-event-on-date" data-date="${e(dayKey || toDateKey(new Date()))}" type="button">＋ Add event</button>`)}
+        ${renderDayBody("today")}
+      </section>`;
+  }
+
+  function renderDayBody() {
+    const todayKey = toDateKey(new Date());
+    if (!dayKey) dayKey = todayKey;
+    const key = dayKey;
+    const rec = dayRecord(key);
+    loadEndo();
+
+    // left column
+    const top3 = [0, 1, 2].map(i => `
+      <div class="day-pri ${rec.top3done[i] ? "done" : ""}">
+        <span class="day-pri-num">${i + 1}</span>
+        <button class="milestone-check ${rec.top3done[i] ? "checked" : ""}" data-action="day-top3-toggle" data-i="${i}" type="button" aria-label="Mark priority ${i + 1} done" ${rec.top3[i] ? "" : "disabled"}>${rec.top3done[i] ? "✓" : ""}</button>
+        <input class="text-control day-pri-input" data-day-top3="${i}" value="${e(rec.top3[i] || "")}" placeholder="${["The one thing that would make today a win", "Second priority", "Third priority"][i]}" />
+      </div>`).join("");
+    const todos = rec.todos.map(t => `
+      <div class="step-item ${t.done ? "done" : ""}">
+        <button class="milestone-check ${t.done ? "checked" : ""}" data-action="day-todo-toggle" data-id="${e(t.id)}" type="button" aria-label="${t.done ? "Mark not done" : "Mark done"}">${t.done ? "✓" : ""}</button>
+        <div class="step-copy"><strong>${e(t.title)}</strong>${t.from ? `<span>Moved from ${e(formatDate(t.from).replace(/, \d{4}$/, ""))}</span>` : ""}</div>
+        ${t.done ? "" : `<button class="icon-text-button" data-action="day-todo-tomorrow" data-id="${e(t.id)}" type="button" title="Move to tomorrow">→ Tomorrow</button>`}
+        <button class="icon-text-button" data-action="day-todo-delete" data-id="${e(t.id)}" type="button" aria-label="Delete">✕</button>
+      </div>`).join("");
+    const prev = state.days?.[shiftKey(key, -1)];
+    const carry = prev ? [...(prev.todos || []).filter(t => !t.done), ...(prev.top3 || []).map((t, i) => t && !(prev.top3done || [])[i] ? { title: t } : null).filter(Boolean)] : [];
+    const doneCount = rec.todos.filter(t => t.done).length + rec.top3done.filter((d, i) => d && rec.top3[i]).length;
+    const totalCount = rec.todos.length + rec.top3.filter(Boolean).length;
+    const moods = ["😞", "😕", "😐", "🙂", "😄"];
+
+    // right column: from HQ
+    const events = getCalendarEvents().filter(ev => ev.occurrenceDate === key && ["custom", undefined].includes(ev.source) );
+    const deadlines = state.goals.filter(goal => goal.deadline === key);
+    const stepsDue = [];
+    state.goals.forEach(goal => goalSteps(goal).forEach(step => {
+      if (step.due === key || (key === todayKey && step.due && step.due < key && !step.done)) stepsDue.push({ goal, step, late: step.due < key });
+    }));
+    const moneyRows = moneyOnDate(key);
+    const endo = endoOnDate(key);
+    const showHabits = inThisWeek(key) && state.habits.length;
+    const content = contentPosts();
+    const dayContent = content ? content.filter(p => p.date === key && p.source === "content") : null;
+    const dayOrders = ordersDueOn(key);
+    const wi = weekdayIndexMon(key);
+
+    const block = (title, icon, inner, extra = "") => `<div class="day-src"><h4>${icon} ${title}${extra}</h4>${inner}</div>`;
+    const hq = [
+      block("Calendar", "▦", events.length ? events.map(ev => `<div class="day-row click-row" data-action="edit-event" data-id="${e(ev.id)}"><span class="event-dot cat-${categoryClass(ev.category)}"></span><div><b>${e(ev.title)}</b><small>${ev.time ? e(formatEventTime(ev.time)) + " · " : ""}${e(ev.category)}</small></div></div>`).join("") : `<p class="day-empty">No events.</p>`, ` <button class="icon-text-button" data-action="add-event-on-date" data-date="${e(key)}" type="button">＋ Add</button>`),
+      block("Goals", "◎", (deadlines.length || stepsDue.length) ? [
+        ...deadlines.map(goal => `<div class="day-row click-row" data-action="open-goal" data-id="${e(goal.id)}"><span>🏁</span><div><b>${e(goal.title)}</b><small>Goal deadline · ${goalProgress(goal)}%</small></div></div>`),
+        ...stepsDue.map(({ goal, step, late }) => `<div class="day-row ${step.done ? "done" : ""}"><button class="milestone-check ${step.done ? "checked" : ""}" data-action="toggle-step" data-goal="${e(goal.id)}" data-id="${e(step.id)}" type="button" aria-label="Toggle step">${step.done ? "✓" : ""}</button><div class="click-row" data-action="open-goal" data-id="${e(goal.id)}"><b>${e(step.title)}</b><small>${late ? `<span class="late">Overdue · was due ${e(formatDate(step.due).replace(/, \d{4}$/, ""))}</span> · ` : ""}${e(goal.title)}</small></div></div>`)
+      ].join("") : `<p class="day-empty">No goal steps due.</p>`),
+      block("Money", "◈", moneyRows === null ? `<p class="day-empty">Set your balances in Money to see bills and moves here.</p>` : moneyRows.length ? moneyRows.map(r => `<div class="day-row ${r.done ? "done" : ""}">${r.manual ? `<input type="checkbox" class="day-money-check" data-maction="done" data-key="${e(r.key)}" ${r.done ? "checked" : ""} aria-label="Mark ${e(r.name)} done" />` : `<span>${r.kind === "income" ? "＋" : r.kind === "transfer" ? "⇄" : "−"}</span>`}<div><b>${e(r.name)}</b><small>${e(r.label)}${r.manual ? " · your move" : ""}</small></div><strong class="day-amt ${r.kind === "income" ? "in" : ""}">${e(r.amountText)}</strong></div>`).join("") : `<p class="day-empty">Nothing scheduled.</p>`, ` <button class="icon-text-button" data-route="money" type="button">Open</button>`),
+      block("Content", "✎", dayContent === null ? `<p class="day-empty">Loading…</p>` : dayContent.length ? dayContent.map(p => `<div class="day-row ${p.status === "Posted" ? "done" : ""}"><span>${p.icon}</span><a class="click-row" href="${e(p.href)}" style="flex:1;min-width:0;display:grid;color:inherit;text-decoration:none"><b>${e(p.title)}</b><small>${e(p.brandName)}${p.time ? " · " + e(formatEventTime(p.time)) : ""} · ${e(p.status)}</small></a>${p.status === "Posted" ? `<span class="soft-chip">Posted</span>` : `<button class="icon-text-button" data-action="content-posted" data-id="${e(p.id)}" type="button">Mark posted</button>`}</div>`).join("") : `<p class="day-empty">No posts scheduled.</p>`, ` <a class="icon-text-button" href="content.html">Open</a>`),
+      dayOrders && dayOrders.length ? block("Made by Mina orders", "◆", dayOrders.map(o => `<div class="day-row ${o.status === "Done" || o.status === "Shipped" ? "done" : ""}"><span>🧾</span><div class="click-row" data-route="business"><b>${e(o.item || "Order")}</b><small>${e(o.client || "")}${o.client ? " · " : ""}${e(o.status || "Pending")}</small></div></div>`).join("")) : "",
+      block("EndoChat", "🎙", endo === null ? `<p class="day-empty">Loading…</p>` : endo.length ? endo.map(x => `<a class="day-row ${x.done ? "done" : ""}" href="${e(x.href)}"><span>${x.icon}</span><div><b>${e(x.title)}</b><small>${e(x.detail)}</small></div></a>`).join("") : `<p class="day-empty">Nothing for EndoChat.</p>`),
+      showHabits ? block("Habits", "✓", state.habits.map(h => `<div class="day-row ${h.checks[wi] ? "done" : ""}"><button class="milestone-check ${h.checks[wi] ? "checked" : ""}" data-action="toggle-habit" data-id="${e(h.id)}" data-day="${wi}" type="button" aria-label="${e(h.name)}">${h.checks[wi] ? "✓" : ""}</button><div><b>${e(h.name)}</b><small>${e(h.mini || "")}</small></div></div>`).join("")) : ""
+    ].join("");
+
+    return `
+      <section class="day-head content-card">
+        <button class="calendar-nav-button" data-action="day-shift" data-n="-1" type="button" aria-label="Previous day">‹</button>
+        <div class="day-head-title"><p class="section-kicker">${key === todayKey ? "TODAY" : key === shiftKey(todayKey, 1) ? "TOMORROW" : key === shiftKey(todayKey, -1) ? "YESTERDAY" : "DAY VIEW"}</p><h3>${e(longDate(key))}</h3></div>
+        <button class="calendar-nav-button" data-action="day-shift" data-n="1" type="button" aria-label="Next day">›</button>
+        <div class="day-head-tools">${key !== todayKey ? `<button class="btn btn-soft btn-small" data-action="day-today" type="button">Today</button>` : ""}<input type="date" class="date-control day-pick" id="day-pick" value="${e(key)}" aria-label="Pick a date" /><span class="soft-chip">${doneCount}/${totalCount} done</span></div>
+      </section>
+      <div class="day-grid">
+        <div class="day-main">
+          <section class="content-card">
+            <div class="card-header"><div><p class="section-kicker">TOP 3</p><h3 class="card-title">Today's priorities</h3></div></div>
+            <div class="day-pris">${top3}</div>
+          </section>
+          <section class="content-card">
+            <div class="card-header"><div><p class="section-kicker">TO-DO</p><h3 class="card-title">Everything else</h3></div><span class="soft-chip">${rec.todos.filter(t => t.done).length}/${rec.todos.length}</span></div>
+            ${carry.length ? `<button class="btn btn-soft btn-small day-carry" data-action="day-carry" type="button">↪ Bring over ${carry.length} unfinished from ${key === todayKey ? "yesterday" : "the day before"}</button>` : ""}
+            <div class="step-list">${todos || `<p class="day-empty">No to-dos yet.</p>`}</div>
+            <form class="day-add" data-day-add><input class="text-control" name="todo" placeholder="Add a to-do and press Enter" autocomplete="off" /><button class="btn btn-primary btn-small" type="submit">Add</button></form>
+          </section>
+          <section class="content-card">
+            <div class="card-header"><div><p class="section-kicker">CHECK-IN</p><h3 class="card-title">Notes & reflection</h3></div></div>
+            <div class="day-scale"><span>Mood</span>${moods.map((m, i) => `<button class="day-scale-btn ${rec.mood === i + 1 ? "on" : ""}" data-action="day-scale" data-k="mood" data-v="${i + 1}" type="button" aria-label="Mood ${i + 1} of 5">${m}</button>`).join("")}</div>
+            <div class="day-scale"><span>Energy</span>${[1, 2, 3, 4, 5].map(v => `<button class="day-scale-btn num ${rec.energy === v ? "on" : ""}" data-action="day-scale" data-k="energy" data-v="${v}" type="button" aria-label="Energy ${v} of 5">${v}</button>`).join("")}</div>
+            ${[["notes", "Notes", "Anything on your mind, ideas, reminders…"], ["gratitude", "Grateful for", "One to three things"], ["win", "Today's win", "Big or small, it counts"], ["tomorrow", "Tomorrow's focus", "What should tomorrow-you start with?"]].map(([k, l, ph]) => `<div class="reset-field"><label for="day-${k}">${l}</label><textarea id="day-${k}" data-day-field="${k}" placeholder="${ph}">${e(rec[k] || "")}</textarea></div>`).join("")}
+          </section>
+          <section class="content-card">
+            <div class="card-header"><div><p class="section-kicker">APPLE PENCIL</p><h3 class="card-title">Handwritten page</h3></div></div>
+            ${inkBlock("day:" + key, { height: 900, notesTarget: true })}
+          </section>
+        </div>
+        <aside class="day-side content-card">
+          <div class="card-header"><div><p class="section-kicker">FROM YOUR HQ</p><h3 class="card-title">Also on this day</h3></div></div>
+          ${hq}
+        </aside>
+      </div>`;
+  }
+
   function renderCalendar() {
     const filters = ["All", ...EVENT_CATEGORIES].map(category => `<option value="${e(category)}" ${calendarFilter === category ? "selected" : ""}>${e(category === "All" ? "All life areas" : category)}</option>`).join("");
     const viewButtons = [
+      ["day", "Day"],
       ["month", "Month"],
       ["year", "Year"],
       ["agenda", "Agenda"]
     ].map(([view, label]) => `<button class="calendar-view-button ${calendarView === view ? "active" : ""}" data-action="calendar-view" data-view="${view}" type="button" aria-pressed="${calendarView === view}">${label}</button>`).join("");
     const legend = EVENT_CATEGORIES.map(category => `<span class="calendar-legend-item"><span class="event-dot cat-${categoryClass(category)}"></span>${e(category)}</span>`).join("");
-    const body = calendarView === "year" ? renderYearCalendar() : calendarView === "agenda" ? renderAgendaCalendar(calendarAgendaDate) : renderMonthCalendar();
+    const body = calendarView === "day" ? renderDayBody("calendar") : calendarView === "year" ? renderYearCalendar() : calendarView === "agenda" ? renderAgendaCalendar(calendarAgendaDate) : renderMonthCalendar();
 
     return `
       <section class="page">
@@ -1045,7 +1440,7 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
       const more = dayEvents.length > 3 ? `<button class="calendar-more" data-action="open-agenda-date" data-date="${dateKey}" type="button">+${dayEvents.length - 3} more</button>` : "";
       cells.push(`
         <div class="calendar-day ${dayEvents.length ? "has-events" : ""}">
-          <button class="calendar-day-number" data-action="add-event-on-date" data-date="${dateKey}" type="button" aria-label="Add event on ${e(formatDate(dateKey))}">${day}</button>
+          <div class="calendar-day-top"><button class="calendar-day-number" data-action="open-day" data-date="${dateKey}" type="button" aria-label="Open ${e(formatDate(dateKey))}">${day}</button><button class="calendar-day-add" data-action="add-event-on-date" data-date="${dateKey}" type="button" aria-label="Add event on ${e(formatDate(dateKey))}">＋</button></div>
           <div class="calendar-day-events">${eventChips}${more}</div>
         </div>`);
     }
@@ -1065,6 +1460,7 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
   }
 
   function calendarEventChip(event) {
+    if (event.source === "content" || event.source === "endochat") return `<a class="calendar-event-chip cat-content ${event.completed ? "is-complete" : ""}" href="${e(event.href)}" title="${e(event.title)} · ${e(event.notes)}">${event.time ? `<span>${e(formatEventTime(event.time))}</span>` : ""}${e(event.title)}</a>`;
     const action = event.source === "goal" ? "open-goal-from-calendar" : "edit-event";
     const idAttribute = event.source === "goal" ? `data-goal-id="${e(event.goalId)}"` : `data-id="${e(event.id)}"`;
     return `<button class="calendar-event-chip cat-${categoryClass(event.category)} ${event.completed ? "is-complete" : ""}" data-action="${action}" ${idAttribute} type="button" title="${e(event.title)}">${event.time ? `<span>${e(formatEventTime(event.time))}</span>` : ""}${e(event.title)}</button>`;
@@ -1119,7 +1515,7 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
             <div class="agenda-date"><strong>${parseDateKey(event.occurrenceDate).getDate()}</strong><span>${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][parseDateKey(event.occurrenceDate).getDay()]}</span></div>
             <span class="agenda-color cat-${categoryClass(event.category)}"></span>
             <div class="agenda-copy"><div class="status-row"><span class="category-chip">${e(event.category)}</span>${event.source === "goal" ? `<span class="soft-chip">Goal deadline</span>` : event.recurrence && event.recurrence !== "none" ? `<span class="soft-chip">Repeats ${e(event.recurrence)}</span>` : ""}</div><h4>${e(event.title)}</h4><p>${event.time ? `${e(formatEventTime(event.time))}${event.notes ? " · " : ""}` : ""}${e(event.notes || "")}</p></div>
-            <div class="agenda-actions"><button class="icon-text-button" data-action="${action}" ${idAttribute} type="button">${event.source === "goal" ? "Open goal" : "Edit"}</button>${event.source === "custom" ? `<button class="icon-text-button" data-action="delete-event" data-id="${e(event.id)}" type="button">Delete</button>` : ""}</div>
+            <div class="agenda-actions">${event.source === "content" || event.source === "endochat" ? `<a class="icon-text-button" href="${e(event.href)}">Open</a>` : `<button class="icon-text-button" data-action="${action}" ${idAttribute} type="button">${event.source === "goal" ? "Open goal" : "Edit"}</button>`}${event.source === "custom" ? `<button class="icon-text-button" data-action="delete-event" data-id="${e(event.id)}" type="button">Delete</button>` : ""}</div>
           </article>`;
       }).join("");
       return `<section class="agenda-month"><div class="agenda-month-title"><h3>${MONTHS[monthIndex]} ${monthYear}</h3><span>${monthEvents.length} ${monthEvents.length === 1 ? "item" : "items"}</span></div><div class="agenda-list">${items}</div></section>`;
@@ -1203,7 +1599,7 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
     }
   };
 
-  function renderFocusPage(key) {
+  function renderFocusPage(key, embedded = false) {
     const config = focusConfig[key];
     const goals = state.goals.filter(goal => goal.category === config.category);
     const milestones = state.milestones[key] || [];
@@ -1216,8 +1612,20 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
         <div><h4>${e(item.title)}</h4><p>${item.done ? "Completed" : "Ready when you are"}</p></div>
       </article>`).join("");
     const goalHtml = goals.map(goal => `
-      <article class="compact-item"><div class="next-icon">${categoryMeta[config.category]?.icon || "◎"}</div><div><h4>${e(goal.title)}</h4><p>${e(goal.nextAction)}</p></div><span class="date-chip">${Number(goal.progress) || 0}%</span></article>`).join("");
+      <article class="compact-item click-row" data-action="open-goal" data-id="${e(goal.id)}"><div class="next-icon">${categoryMeta[config.category]?.icon || "◎"}</div><div><h4>${e(goal.title)}</h4><p>${e(goal.nextAction)}</p></div><span class="date-chip">${goalProgress(goal)}%</span></article>`).join("");
 
+    if (embedded) return `
+        <div class="focus-grid">${cards}</div>
+        <div class="two-col" style="margin-top:18px">
+          <section class="content-card">
+            <div class="card-header"><div><p class="section-kicker">GOALS IN MOTION</p><h3 class="card-title">What you are building</h3></div><span class="soft-chip">${goals.length} goals</span></div>
+            <div class="compact-list">${goalHtml || `<div class="empty-state"><div><div class="empty-icon">◎</div><h3>Add the first goal</h3><p>Give this area one clear result and one next step.</p></div></div>`}</div>
+          </section>
+          <section class="content-card">
+            <div class="card-header"><div><p class="section-kicker">MILESTONES</p><h3 class="card-title">Make progress visible</h3></div><span class="soft-chip">${completedMilestones}/${milestones.length}</span></div>
+            <div class="milestone-list">${milestoneHtml}</div>
+          </section>
+        </div>`;
     return `
       <section class="page">
         ${pageIntro(config.kicker, config.title, config.subtitle, `<button class="btn btn-primary" data-action="add-goal" data-category="${e(config.category)}" type="button">＋ Add goal here</button>`)}
@@ -1282,6 +1690,10 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
           <div class="reset-head"><div><p class="section-kicker">${e(selectedMonth.toUpperCase())} 2027</p><h3 class="card-title">Your little reset</h3></div><span class="soft-chip">A reset, not a report card</span></div>
           <div class="reset-grid">${fields}</div>
         </section>
+        <section class="content-card" style="margin-top:18px">
+          <div class="card-header"><div><p class="section-kicker">${e(selectedMonth.toUpperCase())} · APPLE PENCIL</p><h3 class="card-title">Write your reset by hand</h3></div></div>
+          ${inkBlock("monthly:" + planYear() + "-" + selectedMonth)}
+        </section>
       </section>`;
   }
 
@@ -1303,11 +1715,42 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
       <section class="page">
         ${pageIntro("ZOOM OUT WITHOUT JUDGMENT", "Quarterly reset ✺", "Review the season, keep the useful lessons, and choose a smaller number of priorities for what comes next.")}
         <div class="quarter-grid">${cards}</div>
+        <section class="content-card" style="margin-top:18px">
+          <div class="card-header"><div><p class="section-kicker">APPLE PENCIL</p><h3 class="card-title">Write your quarterly reset by hand</h3></div>
+            <div class="filter-row">${QUARTERS.map(q => `<button class="filter-button ${inkQuarter === q ? "active" : ""}" data-action="ink-quarter" data-quarter="${q}" type="button">${q}</button>`).join("")}</div></div>
+          ${inkBlock("quarterly:" + planYear() + "-" + inkQuarter)}
+        </section>
+      </section>`;
+  }
+
+  function renderNotebook() {
+    const list = [...(state.notebook || [])].sort((a, b) => String(b.updated || b.created).localeCompare(String(a.updated || a.created)));
+    const open = list.find(p => p.id === notebookPageId);
+    if (open) {
+      return `
+        <section class="page">
+          <button class="icon-text-button back-link" data-action="nb-close" type="button">← All pages</button>
+          <section class="content-card">
+            <div class="card-header"><div style="flex:1"><p class="section-kicker">NOTEBOOK · ${e(formatDate(open.created.slice(0, 10)))}</p><input class="text-control nb-title" data-nb-title="${e(open.id)}" value="${e(open.title)}" aria-label="Page name" /></div>
+              <button class="btn btn-soft btn-small" data-action="nb-delete" data-id="${e(open.id)}" type="button">Delete page</button></div>
+            ${inkBlock("nb:" + open.id, { height: 1400 })}
+          </section>
+        </section>`;
+    }
+    return `
+      <section class="page">
+        ${pageIntro("PEN TO PAPER", "Notebook ✍︎", "Free handwriting pages for brain dumps, sketches, meeting notes and ideas. Write with your Apple Pencil, then turn any page into text.", `<button class="btn btn-primary" data-action="nb-new" type="button">＋ New page</button>`)}
+        <div class="nb-grid">${list.map(p => `
+          <button class="nb-card" data-action="nb-open" data-id="${e(p.id)}" type="button">
+            <span class="nb-lines"></span>
+            <b>${e(p.title)}</b>
+            <small>${e(formatDate((p.updated || p.created).slice(0, 10)))}</small>
+          </button>`).join("") || `<div class="empty-state" style="grid-column:1/-1"><div><div class="empty-icon">✍︎</div><h3>Your notebook is empty</h3><p>Start a page and write with your Apple Pencil.</p><button class="btn btn-primary" data-action="nb-new" type="button">＋ New page</button></div></div>`}</div>
       </section>`;
   }
 
   function renderReview() {
-    const completedGoals = state.goals.filter(goal => goal.status === "complete" || Number(goal.progress) >= 100).length;
+    const completedGoals = state.goals.filter(goalDone).length;
     const savings = state.funds.reduce((sum, fund) => sum + fundSaved(fund), 0);
     const habitChecks = state.habits.reduce((sum, habit) => sum + habit.checks.filter(Boolean).length, 0);
     const milestones = Object.values(state.milestones).flat();
@@ -1414,21 +1857,26 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
 
   function goalModal(goal = null, presetCategory = "") {
     const editing = Boolean(goal);
+    const hasSteps = editing && goalSteps(goal).length > 0;
     openModal({
       title: editing ? "Edit goal" : "New goal",
       kicker: "BIG DREAM, CLEAR NEXT STEP",
       submitLabel: editing ? "Save changes" : "Add goal",
       fields: [
         { name: "title", label: "Goal", value: goal?.title || "", full: true, placeholder: "What do you want to make true?" },
-        { name: "category", label: "Life area", type: "select", options: CATEGORIES, value: goal?.category || presetCategory || CATEGORIES[0] },
-        { name: "deadline", label: "Target deadline", type: "date", value: goal?.deadline || "2027-12-31" },
-        { name: "why", label: "Why it matters", type: "textarea", value: goal?.why || "", full: true, placeholder: "What will this create, protect, or change?" },
-        { name: "measure", label: "Measure of success", value: goal?.measure || "", full: true, placeholder: "How will you know it is done?" },
-        { name: "nextAction", label: "Next best action", value: goal?.nextAction || "", full: true, placeholder: "The smallest useful next step" },
-        { name: "progress", label: "Progress (%)", type: "number", min: 0, max: 100, value: goal?.progress ?? 0 }
+        { name: "category", label: "Life area or brand", type: "select", options: CATEGORIES, value: goal?.category || presetCategory || CATEGORIES[0] },
+        { name: "deadline", label: "Target deadline", type: "date", value: goal?.deadline || `${planYear()}-12-31` },
+        { name: "status", label: "Status", type: "select", options: GOAL_STATUSES.map(item => item[1]), value: statusLabel(editing ? goalStatus(goal) : "notstarted") },
+        { name: "why", label: "Why it matters", type: "textarea", value: goal?.why || "", full: true, required: false, placeholder: "What will this create, protect, or change?" },
+        { name: "measure", label: "Measure of success", value: goal?.measure || "", full: true, required: false, placeholder: "How will you know it is done?" },
+        { name: "nextAction", label: "Next best action", value: goal?.nextAction || "", full: true, required: false, placeholder: "The smallest useful next step" },
+        ...(hasSteps ? [] : [{ name: "progress", label: "Progress (%) · fills in automatically once you add steps", type: "number", min: 0, max: 100, value: goal?.progress ?? 0 }])
       ],
       onSubmit: values => {
+        const statusKey = (GOAL_STATUSES.find(item => item[1] === values.status) || GOAL_STATUSES[1])[0];
+        const manual = hasSteps ? Number(goal.progress) || 0 : Math.max(0, Math.min(100, Number(values.progress) || 0));
         const record = {
+          ...(goal || {}),
           id: goal?.id || uid("goal"),
           title: values.title.trim(),
           category: values.category,
@@ -1436,17 +1884,58 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
           why: values.why.trim(),
           measure: values.measure.trim(),
           nextAction: values.nextAction.trim(),
-          progress: Math.max(0, Math.min(100, Number(values.progress) || 0)),
-          status: Number(values.progress) >= 100 ? "complete" : (goal?.status === "complete" ? "active" : goal?.status || "active")
+          progress: manual,
+          steps: goal ? goalSteps(goal) : [],
+          status: statusKey === "complete" ? "complete" : (!hasSteps && manual >= 100 ? "complete" : statusKey)
         };
         if (editing) state.goals = state.goals.map(item => item.id === goal.id ? record : item);
         else state.goals.push(record);
         saveData(editing ? "Goal updated" : "Goal added");
         closeModal();
-        render();
+        if (!editing) goalDetailId = record.id;
+        if (!editing && currentRoute !== "goals") navigate("goals"); else render();
       }
     });
   }
+
+  function stepModal(goal, step = null, presetQuarter = "") {
+    const editing = Boolean(step);
+    openModal({
+      title: editing ? "Edit step" : "New step",
+      kicker: goal.title.toUpperCase().slice(0, 60),
+      submitLabel: editing ? "Save step" : "Add step",
+      fields: [
+        { name: "title", label: "Step", value: step?.title || "", full: true, placeholder: "One concrete thing to get done" },
+        { name: "quarter", label: "Quarter", type: "select", options: ["No quarter", ...QUARTERS], value: (editing ? step.quarter : presetQuarter) || "No quarter" },
+        { name: "due", label: "Due date (optional)", type: "date", value: step?.due || "", required: false },
+        { name: "notes", label: "Notes (optional)", type: "textarea", value: step?.notes || "", full: true, required: false }
+      ],
+      onSubmit: values => {
+        if (!values.title.trim()) return;
+        const quarter = values.quarter === "No quarter" ? (quarterOfDate(values.due) || "") : values.quarter;
+        const record = { id: step?.id || uid("step"), title: values.title.trim(), quarter, due: values.due, notes: values.notes.trim(), done: step?.done || false };
+        goal.steps = goalSteps(goal);
+        if (editing) goal.steps = goal.steps.map(item => item.id === step.id ? record : item);
+        else goal.steps.push(record);
+        if (goal.status === "notstarted") goal.status = "active";
+        saveData(editing ? "Step updated" : "Step added");
+        closeModal();
+        render();
+      }
+    });
+    if (editing) {
+      const actions = modalForm.querySelector(".form-actions") || modalForm;
+      const del = document.createElement("button");
+      del.type = "button"; del.className = "btn btn-soft"; del.textContent = "Delete step";
+      del.addEventListener("click", () => {
+        if (!window.confirm(`Delete “${step.title}”?`)) return;
+        goal.steps = goalSteps(goal).filter(item => item.id !== step.id);
+        saveData("Step deleted"); closeModal(); render();
+      });
+      actions.prepend(del);
+    }
+  }
+
 
   function editYearVision() {
     openModal({
@@ -1700,7 +2189,33 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
     sidebarOverlay.classList.remove("show");
   }
 
+  function setGoalStatus(goal, key) {
+    if (key !== "complete" && goalSteps(goal).length && goalSteps(goal).every(step => step.done)) { showToast("All steps are checked. Uncheck a step or add one first."); render(); return; }
+    goal.status = key;
+    if (!goalSteps(goal).length) {
+      if (key === "complete") goal.progress = 100;
+      else if (Number(goal.progress) >= 100) goal.progress = 90;
+    }
+    saveData(`Moved to ${statusLabel(key)}`);
+    render();
+  }
+  document.addEventListener("dragstart", event => {
+    const card = event.target.closest?.("[data-goal-card]");
+    if (card) { event.dataTransfer.setData("text/plain", card.dataset.goalCard); card.classList.add("dragging"); }
+  });
+  document.addEventListener("dragend", event => { event.target.closest?.("[data-goal-card]")?.classList.remove("dragging"); });
+  document.addEventListener("dragover", event => { const col = event.target.closest?.("[data-goal-col]"); if (col) { event.preventDefault(); col.classList.add("over"); } });
+  document.addEventListener("dragleave", event => { const col = event.target.closest?.("[data-goal-col]"); if (col && !col.contains(event.relatedTarget)) col.classList.remove("over"); });
+  document.addEventListener("drop", event => {
+    const col = event.target.closest?.("[data-goal-col]");
+    if (!col) return;
+    event.preventDefault(); col.classList.remove("over");
+    const goal = state.goals.find(item => item.id === event.dataTransfer.getData("text/plain"));
+    if (goal && goalStatus(goal) !== col.dataset.goalCol) setGoalStatus(goal, col.dataset.goalCol);
+  });
+
   document.addEventListener("click", event => {
+    if (event.target.closest(".goal-status-select")) return;
     const routeButton = event.target.closest("[data-route]");
     if (routeButton) {
       navigate(routeButton.dataset.route);
@@ -1774,17 +2289,101 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
     if (action === "toggle-goal") {
       const goal = state.goals.find(item => item.id === actionButton.dataset.id);
       if (goal) {
-        const complete = goal.status === "complete" || Number(goal.progress) >= 100;
+        const complete = goalDone(goal);
+        if (complete && goalSteps(goal).length && goalSteps(goal).every(step => step.done)) { showToast("All steps are checked. Uncheck a step or add a new one to reopen."); return; }
         goal.status = complete ? "active" : "complete";
-        goal.progress = complete ? Math.min(90, Number(goal.progress) || 0) : 100;
+        if (!goalSteps(goal).length) goal.progress = complete ? Math.min(90, Number(goal.progress) || 0) : 100;
         saveData(complete ? "Goal reopened" : "Goal completed");
+        render();
+      }
+    }
+    if (action === "content-posted") {
+      actionButton.disabled = true;
+      markContentPosted(actionButton.dataset.id).then(ok => { showToast(ok ? "Marked as posted ✓" : "Couldn't update. Try again."); render(); });
+      return;
+    }
+    if (action === "ink-quarter") { inkQuarter = actionButton.dataset.quarter; render(); return; }
+    if (action === "nb-new") {
+      const now = new Date().toISOString();
+      const page = { id: uid("nb"), title: `Notes · ${new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" })}`, created: now, updated: now };
+      state.notebook = [...(state.notebook || []), page];
+      notebookPageId = page.id;
+      saveData("Page added");
+      render();
+      return;
+    }
+    if (action === "nb-open") { notebookPageId = actionButton.dataset.id; render(); window.scrollTo({ top: 0 }); return; }
+    if (action === "nb-close") { notebookPageId = null; render(); return; }
+    if (action === "nb-delete") {
+      const page = (state.notebook || []).find(p => p.id === actionButton.dataset.id);
+      if (page && window.confirm(`Delete “${page.title}”? The handwriting on it is deleted too.`)) {
+        state.notebook = state.notebook.filter(p => p.id !== page.id);
+        deleteInkPage("nb:" + page.id);
+        notebookPageId = null;
+        saveData("Page deleted");
+        render();
+      }
+      return;
+    }
+    if (action === "open-day") {
+      dayKey = actionButton.dataset.date;
+      calendarView = "day";
+      if (currentRoute !== "calendar") navigate("calendar"); else render();
+      return;
+    }
+    if (action === "day-shift") { dayKey = shiftKey(dayKey || toDateKey(new Date()), Number(actionButton.dataset.n)); render(); return; }
+    if (action === "day-today") { dayKey = toDateKey(new Date()); render(); return; }
+    if (action.startsWith("day-")) {
+      const rec = dayRecord(dayKey || toDateKey(new Date()), true);
+      const todo = rec.todos.find(t => t.id === actionButton.dataset.id);
+      if (action === "day-top3-toggle") { const i = Number(actionButton.dataset.i); rec.top3done[i] = !rec.top3done[i]; saveData(rec.top3done[i] ? "Priority done ✓" : ""); }
+      if (action === "day-todo-toggle" && todo) { todo.done = !todo.done; saveData(""); }
+      if (action === "day-todo-delete" && todo) { rec.todos = rec.todos.filter(t => t !== todo); saveData("To-do removed"); }
+      if (action === "day-todo-tomorrow" && todo) {
+        rec.todos = rec.todos.filter(t => t !== todo);
+        const next = dayRecord(shiftKey(dayKey, 1), true);
+        next.todos.push({ id: uid("todo"), title: todo.title, done: false, from: dayKey });
+        saveData("Moved to tomorrow");
+      }
+      if (action === "day-carry") {
+        const prevKey = shiftKey(dayKey, -1); const prev = dayRecord(prevKey, true);
+        const items = [...prev.todos.filter(t => !t.done).map(t => t.title), ...prev.top3.filter((t, i) => t && !prev.top3done[i])];
+        prev.todos = prev.todos.filter(t => t.done);
+        prev.top3.forEach((t, i) => { if (t && !prev.top3done[i]) prev.top3[i] = ""; });
+        items.forEach(title => rec.todos.push({ id: uid("todo"), title, done: false, from: prevKey }));
+        saveData(`${items.length} brought over`);
+      }
+      if (action === "day-scale") { const k = actionButton.dataset.k, v = Number(actionButton.dataset.v); rec[k] = rec[k] === v ? 0 : v; saveData(""); }
+      render();
+      return;
+    }
+    if (action === "open-goal") {
+      goalDetailId = actionButton.dataset.id;
+      if (currentRoute !== "goals") navigate("goals"); else { render(); window.scrollTo({ top: 0, behavior: "smooth" }); }
+    }
+    if (action === "close-goal") { goalDetailId = null; render(); }
+    if (action === "goal-view") { goalView = actionButton.dataset.view; try { localStorage.setItem("mina-hq-goal-view", goalView); } catch (_) {} render(); }
+    if (action === "goal-quarter") { goalQuarter = actionButton.dataset.quarter; render(); }
+    if (action === "brand-tab") { brandTab = actionButton.dataset.brand; render(); }
+    if (action === "add-step" || action === "edit-step" || action === "toggle-step") {
+      const goal = state.goals.find(item => item.id === actionButton.dataset.goal);
+      if (!goal) return;
+      const step = goalSteps(goal).find(item => item.id === actionButton.dataset.id);
+      if (action === "add-step") stepModal(goal, null, actionButton.dataset.quarter || "");
+      if (action === "edit-step" && step) stepModal(goal, step);
+      if (action === "toggle-step" && step) {
+        step.done = !step.done;
+        if (goal.status === "notstarted" && step.done) goal.status = "active";
+        if (!step.done && goal.status === "complete") goal.status = "active";
+        saveData(step.done ? (goalProgress(goal) >= 100 ? "All steps done. Goal complete! 🎉" : "Step done") : "Step reopened");
         render();
       }
     }
     if (action === "delete-goal") {
       const goal = state.goals.find(item => item.id === actionButton.dataset.id);
-      if (goal && window.confirm(`Delete “${goal.title}”?`)) {
+      if (goal && window.confirm(`Delete “${goal.title}”${goalSteps(goal).length ? ` and its ${goalSteps(goal).length} steps` : ""}?`)) {
         state.goals = state.goals.filter(item => item.id !== goal.id);
+        if (goalDetailId === goal.id) goalDetailId = null;
         saveData("Goal deleted");
         render();
       }
@@ -1900,6 +2499,21 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
       render();
       return;
     }
+    if (target.id === "day-pick" && target.value) {
+      dayKey = target.value;
+      render();
+      return;
+    }
+    if (target.id === "goal-filter") {
+      goalFilter = target.value;
+      render();
+      return;
+    }
+    if (target.dataset.goalStatus) {
+      const goal = state.goals.find(item => item.id === target.dataset.goalStatus);
+      if (goal) setGoalStatus(goal, target.value);
+      return;
+    }
     if (target.id === "calendar-filter") {
       calendarFilter = target.value;
       render();
@@ -1923,6 +2537,19 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
 
   document.addEventListener("input", event => {
     const target = event.target;
+    if (target.dataset.nbTitle) {
+      const page = (state.notebook || []).find(p => p.id === target.dataset.nbTitle);
+      if (page) { page.title = target.value || "Untitled"; page.updated = new Date().toISOString(); writeCache(); scheduleSync(); }
+      return;
+    }
+    if (target.dataset.dayField || target.dataset.dayTop3 !== undefined) {
+      const rec = dayRecord(dayKey || toDateKey(new Date()), true);
+      if (target.dataset.dayField) rec[target.dataset.dayField] = target.value;
+      else { const i = Number(target.dataset.dayTop3); rec.top3[i] = target.value; if (!target.value) rec.top3done[i] = false; const btn = target.parentElement.querySelector(".milestone-check"); if (btn) btn.disabled = !target.value; }
+      writeCache();
+      scheduleSync();
+      return;
+    }
     const section = target.dataset.reflection;
     if (!section) return;
     if (section === "monthly") {
@@ -1934,6 +2561,27 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
     }
     writeCache();
     scheduleSync();
+  });
+
+  document.addEventListener("ink-to-notes", event => {
+    const rec = dayRecord(dayKey || toDateKey(new Date()), true);
+    const text = event.detail.text.trim();
+    if (!text) return;
+    rec.notes = rec.notes ? `${rec.notes}\n\n${text}` : text;
+    saveData("Added to Notes");
+    const box = document.getElementById("day-notes"); if (box) box.value = rec.notes;
+  });
+
+  document.addEventListener("submit", event => {
+    const form = event.target.closest?.("[data-day-add]");
+    if (!form) return;
+    event.preventDefault();
+    const title = (form.todo.value || "").trim();
+    if (!title) return;
+    dayRecord(dayKey || toDateKey(new Date()), true).todos.push({ id: uid("todo"), title, done: false });
+    saveData("");
+    render();
+    requestAnimationFrame(() => document.querySelector("[data-day-add] input")?.focus());
   });
 
   modalForm.addEventListener("submit", event => {
@@ -2049,16 +2697,23 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
       retryTimer = setTimeout(pushNow, 15000);
     }
     await loadMoney();
+    onContentChange(() => { if (appOpen && ["calendar", "today", "dashboard"].includes(currentRoute)) render(); });
+    loadContent();
+    loadMbm().then(() => { if (appOpen && ["dashboard", "today", "business"].includes(currentRoute)) render(); });
     bootScreen.hidden = true;
     appShell.hidden = false;
     appOpen = true;
     if (!location.hash) history.replaceState(null, "", "#dashboard");
     currentRoute = validRoute(location.hash.slice(1)) ? location.hash.slice(1) : "dashboard";
     render();
+    const nextPage = new URLSearchParams(location.search).get("next");
+    if (nextPage === "endochat") location.replace("endochat.html");
+    if (nextPage === "content") location.replace("content.html");
   }
 
   // Pick up changes made on another device when you come back to this tab.
   document.addEventListener("visibilitychange", async () => {
+    if (document.visibilityState === "visible" && appOpen) loadContent(true);
     if (document.visibilityState !== "visible" || !appOpen || dirty || syncing || !modalBackdrop.hidden) return;
     const typing = document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
     if (typing) return;
@@ -2105,6 +2760,8 @@ import { loadMoney, linkedSaved, isLinkedFund } from "./money.js";
   });
 
   async function boot() {
+    initInk({ showToast, setStatus });
+    mountMbm({ e, render, openModal, closeModal, showToast, setStatus, pageIntro, isOpen: () => appOpen });
     mountSections({ getState: () => state, e, navigate, openModal, closeModal, showToast, render, renderFundsBody, pageIntro, setStatus, isOpen: () => appOpen });
     if (!configured) {
       showAuth("Add your Supabase project URL and anon key in js/config.js, then reload.");

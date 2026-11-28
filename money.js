@@ -204,6 +204,24 @@ export function moneySummary() {
   return { allowance, left: Math.max(0, allowance - spent), moves: moves.length, movesDone, negative: negative ? { date: negative.date, account: ["B", "E", "M"].find(k => negative.after[k] < -0.005) } : null };
 }
 
+// Everything scheduled on one day, for the planner's Day view.
+export function moneyOnDate(dateKey) {
+  const p = project();
+  if (!p.ready) return null;
+  return p.rows.filter(r => r.date === dateKey && !r.skip && r.amount > 0).map(r => ({
+    key: r.key,
+    name: r.src === "item" ? r.item.name : (r.entry.desc || "Entry"),
+    amount: r.amount,
+    kind: r.kind,
+    manual: r.src === "item" && Boolean(r.item.manual),
+    allowance: r.src === "item" && Boolean(r.item.allowance),
+    entry: r.src === "entry",
+    done: Boolean(data.done?.[r.key]),
+    label: KIND_LABEL[r.kind] || r.kind,
+    amountText: fmt(r.amount)
+  }));
+}
+
 export async function loadMoney() {
   const user = await currentUser().catch(() => null);
   cacheKey = `mina-hq-money-cache-${user?.id || "me"}`;

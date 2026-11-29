@@ -1418,7 +1418,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     state.goals.forEach(goal => goalSteps(goal).forEach(step => { if (!step.done && step.due === todayKey) today++; if (!step.done && step.due && step.due < todayKey) overdue++; }));
     const w = workoutOn(todayKey); if (w && !w.done && w.type !== "Rest day") today++;
     const events = getCalendarEvents().filter(ev => ev.occurrenceDate === todayKey && ["custom", "synced", undefined].includes(ev.source)).length;
-    const bills = (moneyOnDate(todayKey) || []).filter(r => !r.done && r.kind !== "income" && r.kind !== "transfer").length;
+    const bills = (moneyOnDate(todayKey) || []).filter(r => r.manual && !r.done && r.kind !== "income").length;
     const s = mbmSummaryApp ? (() => { try { return mbmSummaryApp(); } catch (_) { return null; } })() : null;
     const ordersToday = (ordersDueOn(todayKey) || []).filter(o => o.status !== "Done" && o.status !== "Shipped").length;
     const posts = (contentPosts() || []).filter(p => p.date === todayKey && p.status !== "Posted").length;

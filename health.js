@@ -24,7 +24,8 @@ function blankDay() { return { type: "", time: "", mins: "", notes: "", done: fa
 
 export async function loadHealth() {
   try {
-    const [f, n] = await Promise.all([loadDoc("fitness"), loadDoc("nutrition")]);
+    const [fd, nd] = await Promise.all([loadDoc("fitness"), loadDoc("nutrition")]);
+    const f = fd?.data || null, n = nd?.data || null;
     if (f) fitness = { goal: { workouts: 4, minutes: 150, ...(f.goal || {}) }, days: f.days || {} };
     if (n) nutrition = { days: n.days || {}, saved: n.saved || [], grocery: n.grocery || {} };
   } catch (err) { console.warn("Health data not loaded", err); }

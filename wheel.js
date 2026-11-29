@@ -39,19 +39,21 @@ export function wheelSvg(scores = {}, { size = 320, labels = true, compare = nul
   const start = -Math.PI / 2 - step / 2;
   let rings = "";
   for (let i = 2; i <= 10; i += 2) rings += `<circle cx="${cx}" cy="${cy}" r="${(R * i / 10).toFixed(2)}" fill="none" stroke="currentColor" stroke-opacity="${i === 10 ? 0.28 : 0.12}" />`;
-  let spokes = "", wedges = "", outline = "", text = "";
+  let spokes = "", wedges = "", outline = "", text = "", glit = "";
+  const pid = `wg${Math.random().toString(36).slice(2, 8)}`;
   WHEEL_AREAS.forEach((area, i) => {
     const a0 = start + i * step, a1 = a0 + step;
     const [sx, sy] = polar(cx, cy, R, a0);
     spokes += `<line x1="${cx}" y1="${cy}" x2="${sx.toFixed(2)}" y2="${sy.toFixed(2)}" stroke="currentColor" stroke-opacity=".14" />`;
     const v = Math.max(0, Math.min(10, Number(scores[area.key]) || 0));
-    wedges += `<path d="${wedgePath(cx, cy, R * v / 10, a0, a1)}" fill="${area.color}" fill-opacity=".82" stroke="#fff" stroke-width="1.5"><title>${esc(area.label)}: ${v || "not rated"}</title></path>`;
+    wedges += `<path d="${wedgePath(cx, cy, R * v / 10, a0, a1)}" fill="${area.color}" fill-opacity=".86" stroke="var(--card, #fff)" stroke-width="1.5"><title>${esc(area.label)}: ${v || "not rated"}</title></path>`;
+    if (v) glit += `<path class="wheel-glit" d="${wedgePath(cx, cy, R * v / 10, a0, a1)}" fill="url(#${pid})" pointer-events="none" />`;
     if (compare) {
       const c = Math.max(0, Math.min(10, Number(compare[area.key]) || 0));
       if (c) {
         const r = R * c / 10;
         const [x0, y0] = polar(cx, cy, r, a0), [x1, y1] = polar(cx, cy, r, a1);
-        outline += `<path d="M${x0.toFixed(2)},${y0.toFixed(2)} A${r},${r} 0 0 1 ${x1.toFixed(2)},${y1.toFixed(2)}" fill="none" stroke="#2c2a29" stroke-width="2.2" stroke-dasharray="5 4" />`;
+        outline += `<path d="M${x0.toFixed(2)},${y0.toFixed(2)} A${r},${r} 0 0 1 ${x1.toFixed(2)},${y1.toFixed(2)}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="5 4" />`;
       }
     }
     if (labels) {
@@ -62,5 +64,6 @@ export function wheelSvg(scores = {}, { size = 320, labels = true, compare = nul
       text += `<text x="${lx.toFixed(1)}" y="${(ly + 14).toFixed(1)}" text-anchor="${anchor}" dominant-baseline="middle" font-size="11" fill="currentColor" fill-opacity=".7">${v || "–"}${compare && Number(compare[area.key]) ? ` (was ${Number(compare[area.key])})` : ""}</text>`;
     }
   });
-  return `<svg class="wheel-svg" viewBox="0 0 ${box} ${box}" width="100%" style="max-width:${box}px" role="img" aria-label="${esc(title)}">${rings}${spokes}${wedges}${outline}</svg>`.replace("</svg>", `${text}</svg>`);
+  const defs = `<defs><pattern id="${pid}" patternUnits="userSpaceOnUse" width="128" height="128"><image href="glitter-gold.png" width="128" height="128" /></pattern></defs>`;
+  return `<svg class="wheel-svg" viewBox="0 0 ${box} ${box}" width="100%" style="max-width:${box}px" role="img" aria-label="${esc(title)}">${defs}${rings}${spokes}${wedges}${glit}${outline}</svg>`.replace("</svg>", `${text}</svg>`);
 }

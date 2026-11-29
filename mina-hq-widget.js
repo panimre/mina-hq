@@ -14,16 +14,21 @@ const KC_LOGIN = "minahq.login";
 const KC_TOKEN = "minahq.token";
 const CACHE_FILE = "minahq-snapshot.json";
 
+// Pink, white & gold in Light Mode · black, gold & pink in Dark Mode.
 const C = {
-  green: new Color("#315e4f"),
-  ink: Color.dynamic(new Color("#2c2a29"), new Color("#f4efe9")),
-  soft: Color.dynamic(new Color("#7b746e"), new Color("#b9b1aa")),
-  bg: Color.dynamic(new Color("#fffdf9"), new Color("#1d2421")),
-  accent: Color.dynamic(new Color("#315e4f"), new Color("#9fd0b9")),
-  blush: Color.dynamic(new Color("#c86b85"), new Color("#f0a6bb")),
-  track: Color.dynamic(new Color("#e6efe9"), new Color("#33413b")),
+  ink: Color.dynamic(new Color("#2b2024"), new Color("#f6ede8")),
+  soft: Color.dynamic(new Color("#7a6670"), new Color("#c2afb6")),
+  bg: Color.dynamic(new Color("#fff5f7"), new Color("#121012")),
+  accent: Color.dynamic(new Color("#9c7634"), new Color("#e8cb8f")),
+  gold: Color.dynamic(new Color("#c9a15b"), new Color("#d9b26a")),
+  blush: Color.dynamic(new Color("#b85c7a"), new Color("#e58fab")),
+  track: Color.dynamic(new Color("#f6e1e8"), new Color("#33262c")),
+  chip: Color.dynamic(new Color("#b85c7a"), new Color("#e58fab")),
+  onChip: Color.dynamic(new Color("#ffffff"), new Color("#2a0f19")),
   late: Color.dynamic(new Color("#b4533f"), new Color("#f19a86"))
 };
+// Bigger text: every size in this script is multiplied by SCALE for the widget's size.
+let SCALE = 1.3;
 
 // ---------- Sign-in ----------
 async function askLogin() {
@@ -104,14 +109,15 @@ const WD1 = ["S", "M", "T", "W", "T", "F", "S"];
 
 function txt(stack, s, size = 12, opts = {}) {
   const t = stack.addText(String(s));
-  t.font = opts.bold ? Font.boldSystemFont(size) : opts.semibold ? Font.semiboldSystemFont(size) : Font.systemFont(size);
+  size = Math.round(size * SCALE);
+  t.font = opts.serif ? new Font("Georgia-Bold", size) : opts.bold ? Font.boldSystemFont(size) : opts.semibold ? Font.semiboldSystemFont(size) : Font.systemFont(size);
+  t.minimumScaleFactor = opts.min || 0.7;
   t.textColor = opts.color || C.ink;
   t.lineLimit = opts.lines || 1;
-  if (opts.min) t.minimumScaleFactor = opts.min;
   return t;
 }
 
-function bar(pct, w = 120, h = 6, color = C.accent) {
+function bar(pct, w = 120, h = 6, color = C.gold) {
   const dc = new DrawContext();
   dc.size = new Size(w, h); dc.opaque = false; dc.respectScreenScale = true;
   const r = h / 2;
@@ -123,9 +129,9 @@ function bar(pct, w = 120, h = 6, color = C.accent) {
 
 function header(w, label, right) {
   const row = w.addStack(); row.centerAlignContent();
-  txt(row, label, 11, { bold: true, color: C.accent });
+  txt(row, "✦ " + label, 11, { bold: true, color: C.accent });
   row.addSpacer();
-  if (right) txt(row, right, 11, { color: C.soft });
+  if (right) txt(row, right, 11, { bold: true, color: C.blush });
   w.addSpacer(6);
 }
 
@@ -160,7 +166,7 @@ function todayWidget(w, snap, family) {
   if (family === "accessoryInline") { txt(w, nextTimed ? `${time12(nextTimed.time)} ${nextTimed.t}` : `${dueCount} due today`, 12); return; }
   if (family === "accessoryCircular") {
     const st = w.addStack(); st.layoutVertically(); st.centerAlignContent();
-    txt(st, String(dueCount + overdue.length), 22, { bold: true }); txt(st, "due", 10); return;
+    txt(st, String(dueCount + overdue.length), 24, { bold: true }); txt(st, "due", 11, { bold: true }); return;
   }
   if (family === "accessoryRectangular") {
     txt(w, "TODAY", 10, { bold: true });
@@ -174,7 +180,7 @@ function todayWidget(w, snap, family) {
 
   if (s.small) {
     const pris = d.top3.filter(x => !x.done).slice(0, 3);
-    if (pris.length) pris.forEach((p, i) => bullet(w, p.t, { mark: String(i + 1), markColor: C.accent, size: 12, lines: 1 }));
+    if (pris.length) pris.forEach((p, i) => bullet(w, p.t, { mark: String(i + 1), markColor: C.blush, size: 12, lines: 2 }));
     else if (upcoming.length) upcoming.slice(0, 3).forEach(e => bullet(w, `${e.time ? time12(e.time) + " " : ""}${e.t}`, { size: 12 }));
     else txt(w, "Nothing scheduled. Pick your Top 3 in HQ.", 12, { lines: 3, color: C.soft });
     w.addSpacer();
@@ -185,7 +191,7 @@ function todayWidget(w, snap, family) {
   const body = w.addStack(); body.spacing = 12;
   const left = body.addStack(); left.layoutVertically(); left.spacing = 3;
   const right = body.addStack(); right.layoutVertically(); right.spacing = 3;
-  const limit = s.big ? (s.xl ? 6 : 5) : 3;
+  const limit = 3;
 
   txt(left, "TOP 3", 9, { bold: true, color: C.soft });
   if (d.top3.length) d.top3.forEach((p, i) => bullet(left, p.t, { mark: p.done ? "✓" : String(i + 1), markColor: C.accent, color: p.done ? C.soft : C.ink }));
@@ -204,7 +210,7 @@ function todayWidget(w, snap, family) {
   }
 
   txt(right, "NEXT UP", 9, { bold: true, color: C.soft });
-  if (upcoming.length) upcoming.slice(0, s.big ? limit + 1 : 3).forEach(e => bullet(right, `${e.time ? time12(e.time) + " " : ""}${e.t}`, { mark: "●", markColor: e.color ? new Color(e.color) : C.blush }));
+  if (upcoming.length) upcoming.slice(0, s.big ? limit : 2).forEach(e => bullet(right, `${e.time ? time12(e.time) + " " : ""}${e.t}`, { mark: "●", markColor: e.color ? new Color(e.color) : C.blush }));
   else txt(right, "No more events", 12, { color: C.soft });
   if (!s.big && stepsOpen.length) bullet(right, `${stepsOpen.length} action step${stepsOpen.length === 1 ? "" : "s"} due`, { mark: "○", markColor: C.accent });
   if (s.big) {
@@ -246,7 +252,7 @@ function weekWidget(w, snap, family) {
   header(w, "THIS WEEK", `${a.toLocaleDateString("en-US", { month: "short", day: "numeric" })}–${b.getDate()}`);
 
   if (s.small) {
-    const upcoming = keys.filter(k => k >= today).flatMap(k => items(k).map(x => ({ ...x, k }))).slice(0, 4);
+    const upcoming = keys.filter(k => k >= today).flatMap(k => items(k).map(x => ({ ...x, k }))).slice(0, 3);
     if (upcoming.length) upcoming.forEach(x => bullet(w, `${k2d(x.k, today)} ${x.t}`, { size: 11 }));
     else txt(w, "Nothing planned. Enjoy the space.", 12, { color: C.soft, lines: 3 });
     w.addSpacer();
@@ -258,12 +264,12 @@ function weekWidget(w, snap, family) {
   keys.forEach(k => {
     const col = strip.addStack(); col.layoutVertically(); col.centerAlignContent();
     const isToday = k === today;
-    col.backgroundColor = isToday ? C.accent : C.track;
-    col.cornerRadius = 9; col.setPadding(4, 6, 4, 6);
+    col.backgroundColor = isToday ? C.chip : C.track;
+    col.cornerRadius = 10; col.setPadding(4, 4, 4, 4);
     const n = items(k).length;
-    txt(col, WD1[dateOf(k).getDay()], 9, { bold: true, color: isToday ? C.bg : C.soft });
-    txt(col, String(dateOf(k).getDate()), 13, { bold: true, color: isToday ? C.bg : C.ink });
-    txt(col, n ? "•".repeat(Math.min(n, 3)) : " ", 9, { color: isToday ? C.bg : C.accent });
+    txt(col, WD1[dateOf(k).getDay()], 9, { bold: true, color: isToday ? C.onChip : C.soft });
+    txt(col, String(dateOf(k).getDate()), 13, { bold: true, color: isToday ? C.onChip : C.ink });
+    txt(col, n ? "•".repeat(Math.min(n, 3)) : " ", 9, { color: isToday ? C.onChip : C.gold });
   });
   w.addSpacer(8);
 
@@ -274,13 +280,13 @@ function weekWidget(w, snap, family) {
       const it = items(k);
       const row = list.addStack(); row.spacing = 6;
       txt(row, `${WD[dateOf(k).getDay()]} ${dateOf(k).getDate()}`, 11, { bold: true, color: k === today ? C.accent : C.soft });
-      txt(row, it.length ? it.slice(0, s.xl ? 3 : 2).map(x => x.t).join("  ·  ") : "—", 11, { lines: 1, min: 0.75 });
+      txt(row, it.length ? it.slice(0, s.xl ? 2 : 1).map(x => x.t).join("  ·  ") : "—", 11, { lines: 1, min: 0.7 });
     });
     list.addSpacer(6);
   }
   if (wk.top3?.length) {
     txt(w, "WEEKLY TOP 3", 9, { bold: true, color: C.soft });
-    wk.top3.slice(0, s.big ? 3 : 2).forEach((p, i) => bullet(w, p.t, { mark: p.done ? "✓" : String(i + 1), markColor: C.accent, color: p.done ? C.soft : C.ink, size: 11 }));
+    wk.top3.slice(0, s.big ? 3 : 1).forEach((p, i) => bullet(w, p.t, { mark: p.done ? "✓" : String(i + 1), markColor: C.accent, color: p.done ? C.soft : C.ink, size: 11 }));
   } else {
     const next = keys.filter(k => k >= today).flatMap(k => items(k).map(x => ({ ...x, k })))[0];
     txt(w, next ? `Next: ${k2d(next.k, today)} ${next.t}` : "Set your weekly Top 3 in HQ", 11, { color: C.soft, lines: 2 });
@@ -309,7 +315,7 @@ function goalsWidget(w, snap, family) {
   }
 
   header(w, s.small ? "GOALS" : "GOALS & BUSINESS", s.small ? "" : `${goals.length} active`);
-  const count = s.small ? 3 : s.big ? (s.xl ? 7 : 5) : 3;
+  const count = s.small ? 3 : s.big ? 4 : 2;
   const barW = s.small ? 120 : s.big ? 150 : 110;
   const main = w.addStack(); main.spacing = 14;
   const left = main.addStack(); left.layoutVertically(); left.spacing = s.big ? 6 : 4;
@@ -318,7 +324,7 @@ function goalsWidget(w, snap, family) {
     const row = left.addStack(); row.spacing = 6; row.centerAlignContent();
     txt(row, `${g.p}%`, 11, { bold: true, color: C.accent });
     txt(row, g.t, 12, { lines: 1, min: 0.8 });
-    left.addImage(bar(g.p, barW, 5));
+    left.addImage(bar(g.p, barW, 7, C.gold));
     if (s.big && g.next) txt(left, `Next: ${g.next}`, 10, { color: C.soft, lines: 1 });
   });
   if (!s.small) {
@@ -331,7 +337,7 @@ function goalsWidget(w, snap, family) {
     } else txt(right, "Open HQ once to load", 11, { color: C.soft });
     right.addSpacer(6);
     txt(right, "CONTENT TODAY", 9, { bold: true, color: C.soft });
-    if (postsDue.length) postsDue.slice(0, s.big ? 4 : 2).forEach(p => txt(right, `✎ ${p.t}`, 11, { lines: 1, min: 0.8 }));
+    if (postsDue.length) postsDue.slice(0, s.big ? 3 : 1).forEach(p => txt(right, `✎ ${p.t}`, 11, { lines: 1, min: 0.8 }));
     else txt(right, "Nothing to post", 11, { color: C.soft });
   }
   w.addSpacer();
@@ -339,9 +345,10 @@ function goalsWidget(w, snap, family) {
 
 // ---------- Run ----------
 async function build(kind, family) {
+  SCALE = { small: 1.4, medium: 1.3, large: 1.35, extraLarge: 1.4, accessoryRectangular: 1.15, accessoryInline: 1, accessoryCircular: 1.2 }[family] || 1.3;
   const w = new ListWidget();
   const lock = String(family).startsWith("accessory");
-  if (!lock) { w.backgroundColor = C.bg; w.setPadding(12, 14, 12, 14); }
+  if (!lock) { w.backgroundColor = C.bg; w.setPadding(14, 15, 12, 15); }
   const snap = await loadSnapshot(!config.runsInWidget);
   if (snap.needsLogin) {
     txt(w, "Mina HQ", 13, { bold: true, color: C.accent });

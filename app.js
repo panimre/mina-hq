@@ -519,6 +519,43 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  function sparkleLevel() {
+    try { const v = localStorage.getItem("mina-hq-sparkle"); return ["full", "subtle", "off"].includes(v) ? v : "full"; } catch (_) { return "full"; }
+  }
+
+  // ---------- Sparkle bursts ----------
+  function sparkleBurst(x, y, big = false) {
+    const level = sparkleLevel();
+    if (level === "off" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const n = level === "subtle" ? 8 : big ? 46 : 18;
+    const box = document.createElement("div");
+    box.className = "burst";
+    box.style.left = `${x}px`; box.style.top = `${y}px`;
+    const glyphs = ["✦", "✧", "•", "✦", "❋", "•"];
+    const colors = ["#e9c77e", "#f6dc9c", "#e58fab", "#ffffff", "#c9a15b", "#f2b8ca"];
+    for (let i = 0; i < n; i++) {
+      const p = document.createElement("i");
+      const ang = (Math.PI * 2 * i) / n + Math.random() * 0.6;
+      const dist = (big ? 120 : 46) + Math.random() * (big ? 160 : 40);
+      p.textContent = glyphs[i % glyphs.length];
+      p.style.color = colors[i % colors.length];
+      p.style.fontSize = `${(big ? 14 : 10) + Math.random() * (big ? 16 : 9)}px`;
+      p.style.setProperty("--x", `${Math.cos(ang) * dist}px`);
+      p.style.setProperty("--y", `${Math.sin(ang) * dist}px`);
+      p.style.setProperty("--r", `${Math.round(Math.random() * 240 - 120)}deg`);
+      p.style.setProperty("--s", (0.6 + Math.random() * 0.8).toFixed(2));
+      p.style.setProperty("--dur", `${(big ? 1100 : 700) + Math.random() * 400}ms`);
+      box.appendChild(p);
+    }
+    document.body.appendChild(box);
+    setTimeout(() => box.remove(), big ? 1700 : 1200);
+  }
+  function burstAt(el, big = false) {
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    sparkleBurst(r.left + r.width / 2, r.top + r.height / 2, big);
+  }
+
   function setBrandsNav(open, remember = true) {
     const sub = document.getElementById("nav-brands-sub");
     const caret = document.getElementById("nav-brands-toggle");
@@ -531,10 +568,9 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
   }
 
   function setTheme() {
-    document.body.classList.remove("theme-berry", "theme-ocean", "calm-mode");
+    document.body.classList.remove("theme-berry", "theme-ocean", "calm-mode", "sparkle-full", "sparkle-subtle", "sparkle-off");
     if (state.settings.calm) delete state.settings.calm;
-    if (state.settings.theme === "berry") document.body.classList.add("theme-berry");
-    if (state.settings.theme === "ocean") document.body.classList.add("theme-ocean");
+    document.body.classList.add(`sparkle-${sparkleLevel()}`);
   }
 
   function money(value) {
@@ -790,7 +826,9 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       settings: renderSettings,
       ...sectionRoutes
     };
-    app.innerHTML = (routes[currentRoute] || renderDashboard)();
+    let html = (routes[currentRoute] || renderDashboard)();
+    if (COVER_ROUTES.includes(currentRoute)) { const cover = coverHtml(currentRoute); html = html.replace(/<section class="page[^"]*">/, m => m + cover); }
+    app.innerHTML = html;
     mountInk(app);
   }
 
@@ -851,7 +889,10 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
 
     return `
       <section class="page">
-        <div class="hero">
+        <div class="hero ${state.profile.bannerImage && imgUrl(state.profile.bannerImage) ? "has-photo" : ""}" ${state.profile.bannerImage && imgUrl(state.profile.bannerImage) ? `style="--hero-photo:url('${e(imgUrl(state.profile.bannerImage))}')"` : ""}>
+          <div class="hero-glitter" aria-hidden="true"></div>
+          ${[[8, 14, 0], [22, 70, .7], [48, 8, 1.3], [62, 82, .4], [78, 22, 1.8], [90, 64, 1.1], [35, 40, 2.1], [70, 48, .2]].map(([l, t, d], i) => `<span class="twinkle" aria-hidden="true" style="left:${l}%;top:${t}%;animation-delay:${d}s;font-size:${[14, 22, 12, 18, 26, 13, 16, 20][i]}px">✦</span>`).join("")}
+          <button class="hero-photo-btn" data-action="banner-photo" type="button">📷 ${state.profile.bannerImage ? "Change photo" : "Add banner photo"}</button>
           <div class="hero-copy">
             <p class="section-kicker">THE YEAR STARTS WITH YOU</p>
             <h2>Build 2027 around the life <em>you actually want.</em></h2>
@@ -927,7 +968,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
   }
 
   function renderVision() {
-    const cards = CATEGORIES.map(category => {
+    const cards = CATEGORIES.filter(category => state.vision[category]).map(category => {
       const item = state.vision[category];
       return `
         <article class="vision-card">
@@ -950,6 +991,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
         </div>
 
         <div class="vision-grid">${cards}</div>
+        ${visionBoardHtml()}
       </section>`;
   }
 
@@ -1811,6 +1853,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     if (kind === "focus") return focusRecord(key).cards;
     if (kind === "milestones") { if (!Array.isArray(state.milestones[key])) state.milestones[key] = []; return state.milestones[key]; }
     if (kind === "quarters") { if (!Array.isArray(state.quarters[key])) state.quarters[key] = []; return state.quarters[key]; }
+    if (kind === "vision") { if (!Array.isArray(state.visionBoard)) state.visionBoard = []; return state.visionBoard; }
     return [];
   }
   function listTools(path, item, index, length) {
@@ -2152,6 +2195,116 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     } catch (error) { console.warn("Snapshot not saved", error); }
   }
 
+  // ---------- Images (vision board, dashboard banner, page covers) ----------
+  const IMG_BUCKET = "hq-images";
+  const signedImgs = new Map();
+  try { const c = JSON.parse(localStorage.getItem("mina-hq-imgurls") || "{}"); Object.entries(c).forEach(([k, v]) => { if (v.exp > Date.now() + 36e5) signedImgs.set(k, v); }); } catch (_) {}
+  let signQueue = new Set(); let signTimer = null;
+  function imgUrl(src) {
+    if (!src) return "";
+    if (!String(src).startsWith("path:")) return src;
+    const p = src.slice(5);
+    const s = signedImgs.get(p);
+    if (s && s.exp > Date.now()) return s.url;
+    signQueue.add(p); clearTimeout(signTimer); signTimer = setTimeout(flushSigned, 40);
+    return "";
+  }
+  async function flushSigned() {
+    const paths = [...signQueue]; signQueue.clear();
+    if (!paths.length || !sb?.storage) return;
+    try {
+      const { data, error } = await sb.storage.from(IMG_BUCKET).createSignedUrls(paths, 60 * 60 * 24 * 7);
+      if (error) throw error;
+      (data || []).forEach(d => signedImgs.set(d.path, d.signedUrl ? { url: d.signedUrl, exp: Date.now() + 6.5 * 864e5 } : { url: "", exp: Date.now() + 60000 }));
+      try { const keep = {}; signedImgs.forEach((v, k) => { if (v.url) keep[k] = v; }); localStorage.setItem("mina-hq-imgurls", JSON.stringify(keep)); } catch (_) {}
+    } catch (err) {
+      console.warn("Images", err);
+      paths.forEach(p => signedImgs.set(p, { url: "", exp: Date.now() + 60000 }));
+    }
+    if (appOpen && modalBackdrop.hidden) render();
+  }
+  function resizeImage(file, max = 1800) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement("canvas");
+        c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob(b => b ? resolve(b) : reject(new Error("Couldn't read that photo")), "image/jpeg", 0.86);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("That file isn't a photo this browser can open.")); };
+      img.src = url;
+    });
+  }
+  async function uploadImage(file) {
+    const blob = await resizeImage(file);
+    const path = `${currentUserId}/${uid("img")}.jpg`;
+    const { error } = await sb.storage.from(IMG_BUCKET).upload(path, blob, { contentType: "image/jpeg", upsert: false });
+    if (error) throw new Error(/bucket/i.test(error.message || "") ? "Photo storage isn't set up yet. Run setup-phase7.sql in Supabase (see SETUP.md), or paste an image link instead." : (error.message || "Upload failed"));
+    signedImgs.set(path, { url: URL.createObjectURL(blob), exp: Date.now() + 30 * 60000 });
+    return `path:${path}`;
+  }
+  function removeImage(src) {
+    if (!src || !String(src).startsWith("path:") || !sb?.storage) return;
+    sb.storage.from(IMG_BUCKET).remove([src.slice(5)]).catch(() => {});
+  }
+  function imagePicker({ title, kicker = "PHOTO", current = "", caption, onDone }) {
+    openModal({
+      title, kicker, submitLabel: "Save",
+      fields: [
+        { name: "file", label: "Upload a photo", type: "file", full: true, required: false },
+        { name: "link", label: "…or paste an image link", value: current && !String(current).startsWith("path:") ? current : "", full: true, required: false, placeholder: "https://…" },
+        ...(caption !== undefined ? [{ name: "caption", label: "Caption (optional)", value: caption || "", full: true, required: false }] : []),
+        { type: "note", label: "Uploaded photos are private to your Mina HQ login. For a Pinterest, Canva or web image, press and hold (or right-click) the image → Copy image address, then paste it here." }
+      ],
+      onSubmit: async values => {
+        const file = values.file && values.file.size ? values.file : null;
+        const link = String(values.link || "").trim();
+        let src = "";
+        const submit = modalForm.querySelector('button[type="submit"]');
+        try {
+          if (file) { if (submit) { submit.disabled = true; submit.textContent = "Uploading…"; } src = await uploadImage(file); }
+          else if (link) { if (!/^https:\/\/\S+$/i.test(link)) { showToast("Paste a full image link that starts with https://"); return; } src = link; }
+          else if (current) src = current;
+          else { showToast("Choose a photo or paste a link"); return; }
+        } catch (err) {
+          showToast(err.message || "Upload failed");
+          if (submit) { submit.disabled = false; submit.textContent = "Save"; }
+          return;
+        }
+        onDone(src, (values.caption || "").trim());
+        closeModal();
+        render();
+      }
+    });
+    const input = modalForm.querySelector('input[type="file"]');
+    if (input) { input.accept = "image/*"; input.classList.add("file-control"); }
+  }
+  const COVER_ROUTES = ["career", "business", "money", "home", "wellness", "relationships", "travel", "brands"];
+  function coverKey(route) { return route === "brands" ? `brand:${brandTab}` : route; }
+  function coverHtml(route) {
+    const key = coverKey(route);
+    const src = state.pageImages?.[key];
+    if (!src) return `<button class="cover-add" data-action="cover-photo" data-key="${e(key)}" type="button">📷 Add header photo</button>`;
+    const url = imgUrl(src);
+    return `<div class="page-cover" ${url ? `style="background-image:url('${e(url)}')"` : ""}>${url ? "" : `<div class="img-missing">Loading photo…</div>`}<div class="cover-glitter" aria-hidden="true"></div><div class="cover-tools"><button data-action="cover-photo" data-key="${e(key)}" type="button">Change</button><button data-action="cover-remove" data-key="${e(key)}" type="button">Remove</button></div></div>`;
+  }
+  function visionBoardHtml() {
+    const items = state.visionBoard || [];
+    const tiles = items.map((item, i) => {
+      const url = imgUrl(item.src);
+      return `<figure class="vb-item">${url ? `<img src="${e(url)}" alt="${e(item.caption || "Vision board image")}" loading="lazy" onerror="this.outerHTML='<div class=&quot;img-missing&quot;>This image link isn’t loading. Tap ✎ to replace it.</div>'" />` : `<div class="img-missing">Loading…</div>`}${listTools("vision:board", item, i, items.length)}${item.caption ? `<figcaption>${e(item.caption)}</figcaption>` : ""}</figure>`;
+    }).join("");
+    return `
+      <section class="content-card" style="margin-top:18px">
+        <div class="card-header"><div><p class="section-kicker">VISION BOARD</p><h3 class="card-title">See the life you're building</h3></div><button class="btn btn-primary btn-small" data-action="vb-add" type="button">＋ Add image</button></div>
+        ${items.length ? `<div class="vboard">${tiles}</div>` : `<button class="vb-empty" data-action="vb-add" type="button" style="width:100%;margin-top:12px;background:transparent;font:inherit;cursor:pointer"><span>✦<br /><b>Start your vision board</b><br />Upload photos or paste image links from Pinterest, Canva or the web.</span></button>`}
+      </section>`;
+  }
+
   // ---------- Satisfaction wheel ----------
   function wheelPeriods() {
     const y = planYear();
@@ -2296,7 +2449,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
           <section class="settings-card">
             <h3>Your preferences</h3><p>Change the appearance without changing your planner data.</p>
             <div class="settings-row"><label class="form-label" for="currency-select">Currency display</label><select id="currency-select" class="select-control" data-setting="currency"><option value="USD" ${state.settings.currency === "USD" ? "selected" : ""}>$ · USD</option><option value="EUR" ${state.settings.currency === "EUR" ? "selected" : ""}>€ · EUR</option><option value="GBP" ${state.settings.currency === "GBP" ? "selected" : ""}>£ · GBP</option><option value="CAD" ${state.settings.currency === "CAD" ? "selected" : ""}>$ · CAD</option></select></div>
-            <div class="settings-row"><label class="form-label" for="theme-select">Color theme</label><select id="theme-select" class="select-control" data-setting="theme"><option value="sage" ${state.settings.theme === "sage" ? "selected" : ""}>Sage + blush</option><option value="berry" ${state.settings.theme === "berry" ? "selected" : ""}>Berry + rose</option><option value="ocean" ${state.settings.theme === "ocean" ? "selected" : ""}>Ocean + sand</option></select></div>
+            <div class="settings-row"><label class="form-label" for="sparkle-select">Sparkle level (this device)</label><select id="sparkle-select" class="select-control" data-sparkle><option value="full" ${sparkleLevel() === "full" ? "selected" : ""}>✨ Full glam</option><option value="subtle" ${sparkleLevel() === "subtle" ? "selected" : ""}>Subtle</option><option value="off" ${sparkleLevel() === "off" ? "selected" : ""}>Off</option></select><span class="form-hint">Colors follow your device's Light or Dark Mode automatically.</span></div>
           </section>
           <section class="settings-card">
             <h3>Your data, your rules</h3><p>Everything syncs to your private Mina HQ database, and only you can sign in to see it. A copy also stays on each device so the app opens fast and works offline.</p>
@@ -2722,6 +2875,19 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     if (goal && goalStatus(goal) !== col.dataset.goalCol) setGoalStatus(goal, col.dataset.goalCol);
   });
 
+  // Sparkle when something gets checked off (runs before the click handler re-renders).
+  document.addEventListener("click", event => {
+    const check = event.target.closest(".milestone-check, .sprint-action-check");
+    if (check && !check.classList.contains("checked") && !check.disabled && !/✓/.test(check.textContent)) {
+      const r = check.getBoundingClientRect();
+      requestAnimationFrame(() => sparkleBurst(r.left + r.width / 2, r.top + r.height / 2));
+    }
+  }, true);
+  document.addEventListener("change", event => {
+    const t = event.target;
+    if (t.type === "checkbox" && t.checked && (t.dataset.action === "toggle-quarter-task" || t.classList.contains("day-money-check"))) burstAt(t);
+  }, true);
+
   document.addEventListener("click", event => {
     if (event.target.closest(".goal-status-select")) return;
     const routeButton = event.target.closest("[data-route]");
@@ -2911,16 +3077,42 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     if (action === "wheel-quarter") { wheelQuarter = actionButton.dataset.quarter; render(); return; }
     if (action === "wheel-compare") { const k = actionButton.dataset.key, v = actionButton.dataset.v; wheelCompare[k] = wheelCompare[k] === v ? "" : v; render(); return; }
     if (action === "edit-focus-heading") { focusHeadingModal(actionButton.dataset.key); return; }
+    if (action === "vb-add") { imagePicker({ title: "Add to vision board", kicker: "VISION BOARD", caption: "", onDone: (src, caption) => { if (!Array.isArray(state.visionBoard)) state.visionBoard = []; state.visionBoard.push({ id: uid("vb"), src, caption }); saveData("Added to your vision board ✨"); } }); return; }
+    if (action === "banner-photo") {
+      const cur = state.profile.bannerImage || "";
+      imagePicker({ title: cur ? "Change banner photo" : "Add banner photo", kicker: "DASHBOARD", current: cur, onDone: src => { if (cur && src !== cur) removeImage(cur); state.profile.bannerImage = src; saveData("Banner saved ✨"); } });
+      if (cur) {
+        const actions = modalForm.querySelector(".form-actions");
+        const del = document.createElement("button"); del.type = "button"; del.className = "btn btn-soft"; del.textContent = "Remove photo";
+        del.addEventListener("click", () => { removeImage(cur); state.profile.bannerImage = ""; saveData("Banner removed"); closeModal(); render(); });
+        actions?.prepend(del);
+      }
+      return;
+    }
+    if (action === "cover-photo") {
+      const key = actionButton.dataset.key; const cur = state.pageImages?.[key] || "";
+      imagePicker({ title: cur ? "Change header photo" : "Add header photo", kicker: key.replace("brand:", "").toUpperCase(), current: cur, onDone: src => { if (!state.pageImages) state.pageImages = {}; if (cur && src !== cur) removeImage(cur); state.pageImages[key] = src; saveData("Header photo saved"); } });
+      return;
+    }
+    if (action === "cover-remove") {
+      const key = actionButton.dataset.key; const cur = state.pageImages?.[key];
+      if (cur && window.confirm("Remove this header photo?")) { removeImage(cur); delete state.pageImages[key]; saveData("Header photo removed"); render(); }
+      return;
+    }
     if (action.startsWith("li-")) {
       const path = actionButton.dataset.list;
       const list = editableList(path);
       const index = list.findIndex(x => x.id === actionButton.dataset.id);
       if (action === "li-add") { listItemModal(path); return; }
       if (index < 0) return;
-      if (action === "li-edit") { listItemModal(path, list[index]); return; }
+      if (action === "li-edit") {
+        if (path === "vision:board") { const item = list[index]; imagePicker({ title: "Edit image", kicker: "VISION BOARD", current: item.src, caption: item.caption || "", onDone: (src, caption) => { if (src !== item.src) removeImage(item.src); item.src = src; item.caption = caption; saveData("Image saved"); } }); return; }
+        listItemModal(path, list[index]); return;
+      }
       if (action === "li-del") {
-        if (!window.confirm(`Delete “${list[index].title}”?`)) return;
-        list.splice(index, 1); saveData("Deleted"); render(); return;
+        if (!window.confirm(path === "vision:board" ? "Remove this image from your vision board?" : `Delete “${list[index].title}”?`)) return;
+        const [gone] = list.splice(index, 1); if (path === "vision:board") removeImage(gone.src);
+        saveData(path === "vision:board" ? "Image removed" : "Deleted"); render(); return;
       }
       if (action === "li-up" || action === "li-down") {
         const to = action === "li-up" ? index - 1 : index + 1;
@@ -2940,6 +3132,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
         if (goal.status === "notstarted" && step.done) goal.status = "active";
         if (!step.done && goal.status === "complete") goal.status = "active";
         saveData(step.done ? (goalProgress(goal) >= 100 ? "All action steps done. Goal complete! 🎉" : "Action step done") : "Action step reopened");
+        if (step.done && goalProgress(goal) >= 100) setTimeout(() => sparkleBurst(window.innerWidth / 2, window.innerHeight / 2.4, true), 120);
         render();
       }
     }
@@ -3061,6 +3254,13 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     if (target.id === "month-select") {
       selectedMonth = target.value;
       render();
+      return;
+    }
+    if (target.dataset.sparkle !== undefined) {
+      try { localStorage.setItem("mina-hq-sparkle", target.value); } catch (_) {}
+      setTheme();
+      showToast(target.value === "full" ? "Full glam ✨" : target.value === "subtle" ? "Subtle sparkle" : "Sparkle off");
+      if (target.value !== "off") burstAt(target);
       return;
     }
     if (target.dataset.notify) {

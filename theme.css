@@ -1,0 +1,249 @@
+/* Mina HQ theme: pink, white & gold (light) · black, gold & pink (dark) · glitter.
+   Loaded after hq.css. Sparkle level: body.sparkle-full (default), .sparkle-subtle, .sparkle-off */
+
+:root {
+  color-scheme: light;
+  --ink: #2b2024;
+  --ink-soft: #7a6670;
+  --green-900: #6e2a44;
+  --green-700: #b85c7a;
+  --green-500: #d98aa3;
+  --green-200: #f6dce4;
+  --green-100: #fbeef2;
+  --blush-300: #efc3d1;
+  --blush-200: #f7dfe7;
+  --blush-100: #fdf1f5;
+  --lilac-200: #f1e1ee;
+  --blue-200: #f3e6ea;
+  --gold-200: #f3e3bf;
+  --gold: #c9a15b;
+  --gold-deep: #8e6a2c;
+  --gold-soft: #f8eedb;
+  --cream: #fff7f5;
+  --paper: #fffdfc;
+  --card: #ffffff;
+  --line: #f0ddd9;
+  --line-strong: #d9b9b3;
+  --track: #f6e4e8;
+  --sidebar-bg: rgba(255, 252, 251, 0.97);
+  --on-primary: #ffffff;
+  --shadow: 0 18px 45px rgba(110, 42, 68, 0.09);
+  --shadow-soft: 0 8px 24px rgba(110, 42, 68, 0.07);
+  --title-gold: linear-gradient(100deg, #9c7230 0%, #c99a4c 30%, #a87a33 55%, #d4a85a 75%, #8e6a2c 100%);
+  --gold-fill: linear-gradient(90deg, #b8873a, #e9c77e 45%, #c9a15b 70%, #e6c27a);
+  --rose-fill: linear-gradient(135deg, #cf7392, #a94a6b);
+  --hero-bg: linear-gradient(120deg, #f4c6d4 0%, #fbe9ef 42%, #fff7f5 60%, #f3e1bc 100%);
+  --glitter: url("glitter-gold.png");
+  --glitter-pink: url("glitter-pink.png");
+  --glitter-fine: url("glitter-fine.png");
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --ink: #f6ede8;
+    --ink-soft: #c2afb6;
+    --green-900: #f2b8ca;
+    --green-700: #e58fab;
+    --green-500: #c77592;
+    --green-200: #3a2230;
+    --green-100: #2a1a22;
+    --blush-300: #5a3343;
+    --blush-200: #3a2230;
+    --blush-100: #241a1f;
+    --lilac-200: #2e2230;
+    --blue-200: #2a2228;
+    --gold-200: #3b3020;
+    --gold: #d9b26a;
+    --gold-deep: #e8cb8f;
+    --gold-soft: #2c2519;
+    --cream: #0e0c0e;
+    --paper: #1a1619;
+    --card: #1e1a1d;
+    --line: #3a2f33;
+    --line-strong: #5a4a50;
+    --track: #33262c;
+    --sidebar-bg: rgba(20, 17, 19, 0.97);
+    --on-primary: #2a0f19;
+    --shadow: 0 18px 45px rgba(0, 0, 0, 0.45);
+    --shadow-soft: 0 8px 24px rgba(0, 0, 0, 0.35);
+    --title-gold: linear-gradient(100deg, #e8cb8f 0%, #f6e3b4 30%, #d9b26a 55%, #f2d9a0 75%, #c99a4c 100%);
+    --gold-fill: linear-gradient(90deg, #c99a4c, #f2d9a0 45%, #d9b26a 70%, #f6e3b4);
+    --rose-fill: linear-gradient(135deg, #f0a6bf, #d97a9a);
+    --hero-bg: linear-gradient(120deg, #3a1a29 0%, #1a1418 45%, #120e11 60%, #2e2414 100%);
+  }
+  .btn-danger { background: #3a1b1d; border-color: #6b3034; color: #f3b5b5; }
+  :root { --topbar-bg: rgba(14, 12, 14, 0.9); }
+  .acc-money { --acc: #8fb8d6; --acc-soft: #1d2a33; }
+  .acc-mbm { --acc: #f07fb2; --acc-soft: #33192a; }
+  .acc-endo { --acc: #f39a78; --acc-soft: #33211a; }
+  .acc-content { --acc: #b99be3; --acc-soft: #271f33; }
+  .acc-ib { --acc: #8fcbb1; --acc-soft: #18291f; }
+  .vision-icon { background: var(--gold-soft) !important; color: var(--gold-deep); }
+  .soft-chip, .date-chip, .status-chip, .category-chip { color: var(--ink); }
+}
+
+/* ---------- Base color touches ---------- */
+body { background: var(--cream); color: var(--ink); }
+.section-kicker, .eyebrow, .topbar-kicker, .nav-label, .mini-label { color: var(--gold-deep); }
+.btn-primary { background: var(--rose-fill); color: var(--on-primary); }
+.btn-soft { border-color: color-mix(in srgb, var(--green-700) 18%, transparent); }
+.milestone-check.checked { border-color: var(--gold); background: var(--gold-fill); color: var(--on-primary); }
+.progress-track { background: var(--track); }
+.progress-fill { background: var(--gold-fill); }
+.nav-item.active { background: var(--green-200); color: var(--green-900); }
+.nav-item:hover { background: var(--green-100); }
+.brand h1 span, .hero h2 em { color: var(--green-700); }
+.hero-seal { border-color: var(--gold); color: var(--green-900); }
+.quote-card { background: var(--blush-100); }
+.quote-card::after { color: color-mix(in srgb, var(--gold) 28%, transparent); }
+.toast { background: var(--ink); color: var(--cream); }
+
+/* ---------- Dashboard header ---------- */
+.hero {
+  background: var(--hero-bg);
+  border-color: color-mix(in srgb, var(--gold) 40%, var(--line));
+}
+.hero.has-photo { background-image: var(--hero-photo); background-size: cover; background-position: center; }
+.hero::before, .hero::after { display: none; }
+.hero-glitter { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.hero-copy {
+  padding: clamp(18px, 2.6vw, 28px);
+  border-radius: 22px;
+  background: var(--card);
+  box-shadow: var(--shadow-soft);
+}
+.hero-seal { background: var(--card); }
+.hero-photo-btn {
+  position: absolute; top: 12px; right: 12px; z-index: 3;
+  padding: 6px 11px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--card); color: var(--ink); font-size: .74rem; font-weight: 750; cursor: pointer;
+}
+.twinkle { position: absolute; z-index: 1; color: #fff6dc; pointer-events: none; text-shadow: 0 0 8px rgba(255, 220, 150, .9); }
+
+/* ---------- Page covers (header photos) ---------- */
+.page-cover {
+  position: relative; height: clamp(130px, 22vw, 230px); margin: 0 0 20px;
+  border: 1px solid var(--line); border-radius: var(--radius-xl);
+  background-size: cover; background-position: center; overflow: hidden;
+}
+.page-cover .cover-tools { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 6px; }
+.page-cover .cover-tools button { padding: 6px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); font-size: .74rem; font-weight: 750; cursor: pointer; }
+.cover-add { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 14px; padding: 6px 12px; border: 1px dashed var(--line-strong); border-radius: 999px; background: transparent; color: var(--ink-soft); font-size: .76rem; font-weight: 750; cursor: pointer; }
+.cover-add:hover { border-color: var(--gold); color: var(--gold-deep); }
+.cover-glitter { position: absolute; inset: 0; pointer-events: none; }
+
+/* ---------- Vision board ---------- */
+.vboard { columns: 3 220px; column-gap: 14px; margin-top: 14px; }
+.vb-item { position: relative; break-inside: avoid; margin: 0 0 14px; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: var(--card); }
+.vb-item img { display: block; width: 100%; height: auto; min-height: 90px; object-fit: cover; background: var(--track); }
+.vb-item figcaption { padding: 9px 12px; font-family: Georgia, "Times New Roman", serif; font-size: 1rem; }
+.vb-item .li-tools { position: absolute; top: 8px; right: 8px; padding: 2px; border-radius: 10px; background: var(--card); opacity: .92; }
+.vb-empty { display: grid; place-items: center; min-height: 160px; border: 1.5px dashed var(--line-strong); border-radius: 18px; color: var(--ink-soft); text-align: center; padding: 20px; }
+.img-missing { display: grid; place-items: center; min-height: 140px; color: var(--ink-soft); font-size: .8rem; background: var(--track); }
+
+/* ---------- Sparkle burst ---------- */
+.burst { position: fixed; z-index: 400; width: 0; height: 0; pointer-events: none; }
+.burst i {
+  position: absolute; left: 0; top: 0; font-style: normal; line-height: 1;
+  transform: translate(-50%, -50%); animation: burst-fly var(--dur, 800ms) cubic-bezier(.15, .7, .3, 1) forwards;
+}
+@keyframes burst-fly {
+  0% { transform: translate(-50%, -50%) scale(.3) rotate(0); opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) scale(var(--s, 1)) rotate(var(--r, 90deg)); opacity: 0; }
+}
+
+/* =================== FULL GLAM =================== */
+body.sparkle-full .hero-glitter {
+  background-image: var(--glitter-pink), var(--glitter);
+  background-size: 220px, 300px;
+  opacity: .85; mix-blend-mode: normal;
+  animation: glitter-drift 18s linear infinite;
+}
+body.sparkle-full .hero.has-photo .hero-glitter { opacity: .55; }
+body.sparkle-full .twinkle { animation: twinkle 2.6s ease-in-out infinite; }
+@keyframes twinkle { 0%, 100% { opacity: 0; transform: scale(.4) rotate(0); } 50% { opacity: 1; transform: scale(1.15) rotate(25deg); } }
+@keyframes glitter-drift { from { background-position: 0 0, 0 0; } to { background-position: 220px 110px, -300px 150px; } }
+
+body.sparkle-full .page-title,
+body.sparkle-full .brand h1,
+body.sparkle-full .hero h2 {
+  background-image: var(--glitter-fine), var(--title-gold);
+  background-size: 160px, 220% 100%;
+  -webkit-background-clip: text; background-clip: text;
+  color: transparent !important;
+  animation: title-shimmer 7s ease-in-out infinite;
+}
+body.sparkle-full .brand h1 span, body.sparkle-full .hero h2 em { color: transparent; }
+@keyframes title-shimmer { 0%, 100% { background-position: 0 0, 0% 0; } 50% { background-position: 80px 40px, 100% 0; } }
+
+body.sparkle-full .brand-mark,
+body.sparkle-subtle .brand-mark {
+  border: 0;
+  background: var(--glitter), radial-gradient(circle at 30% 25%, #fff3cf, #e6c27a 45%, #b8873a 100%);
+  background-size: 120px, cover;
+  color: #5a2338;
+  box-shadow: 0 0 0 3px var(--card), 0 0 0 4px var(--gold), 0 6px 16px rgba(201, 161, 91, .35);
+}
+
+body.sparkle-full .progress-fill,
+body.sparkle-full .tl-bar i {
+  background-image: var(--glitter), var(--gold-fill);
+  background-size: 110px, 200% 100%;
+  animation: bar-shimmer 4s linear infinite;
+}
+@keyframes bar-shimmer { from { background-position: 0 0, 0 0; } to { background-position: 110px 0, 200% 0; } }
+
+body.sparkle-full .btn-primary {
+  position: relative; overflow: hidden;
+  background-image: var(--glitter-fine), var(--rose-fill);
+  background-size: 120px, cover;
+}
+body.sparkle-full .btn-primary::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 245, 220, .55) 48%, transparent 66%);
+  transform: translateX(-120%); animation: btn-sheen 3.8s ease-in-out infinite;
+}
+@keyframes btn-sheen { 0%, 55% { transform: translateX(-120%); } 85%, 100% { transform: translateX(120%); } }
+
+body.sparkle-full .content-card,
+body.sparkle-full .settings-card,
+body.sparkle-full .goal-card,
+body.sparkle-full .reset-card,
+body.sparkle-full .quarter-card,
+body.sparkle-full .metric-card,
+body.sparkle-full .calendar-panel {
+  border-color: transparent;
+  background: linear-gradient(var(--paper), var(--paper)) padding-box,
+              var(--glitter) 0 0 / 140px, linear-gradient(135deg, #e8c27a, #f2b8ca 45%, #c9a15b) border-box;
+}
+body.sparkle-full .milestone-check.checked { background-image: var(--glitter-fine), var(--gold-fill); background-size: 80px, cover; }
+body.sparkle-full .sidebar { background-image: linear-gradient(var(--sidebar-bg), var(--sidebar-bg)), var(--glitter-fine); }
+body.sparkle-full .nav-item.active { background-image: var(--glitter-fine), linear-gradient(var(--green-200), var(--green-200)); background-size: 140px, cover; }
+
+/* =================== SUBTLE =================== */
+body.sparkle-subtle .hero-glitter { background-image: var(--glitter-fine); background-size: 200px; opacity: .55; }
+body.sparkle-subtle .twinkle { display: none; }
+body.sparkle-subtle .page-title,
+body.sparkle-subtle .brand h1 {
+  background-image: var(--title-gold); -webkit-background-clip: text; background-clip: text; color: transparent !important;
+}
+body.sparkle-subtle .brand h1 span { color: transparent; }
+
+/* =================== OFF =================== */
+body.sparkle-off .hero-glitter, body.sparkle-off .twinkle, body.sparkle-off .cover-glitter { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  body * { animation: none !important; }
+  .twinkle { opacity: .8; }
+}
+
+.wheel-glit { opacity: .5; mix-blend-mode: screen; }
+body.sparkle-subtle .wheel-glit { opacity: .25; }
+body.sparkle-off .wheel-glit { display: none; }
+
+@media (prefers-color-scheme: dark) {
+  body.sparkle-full .nav-item.active { background-image: none; box-shadow: inset 3px 0 0 var(--gold); }
+  body.sparkle-full .hero-glitter { opacity: .7; }
+}

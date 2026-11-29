@@ -243,5 +243,31 @@ iOS refreshes widgets about every 15–30 minutes. They show what HQ last shared
 
 ---
 
+# Build 11: pink & gold, glitter, photos, bigger widgets
+
+## 1. Upload the files
+GitHub → `mina-hq` → **Add file → Upload files** → drag in every file from the zip → **Commit changes**. Refresh HQ.
+Colors follow your device: pink, white and gold in Light Mode, and black, gold and pink in Dark Mode.
+To change the sparkle on a device, go to **Settings & Backup → Sparkle level**: Full glam, Subtle or Off.
+
+## 2. Turn on photo uploads (1 minute)
+Supabase → **SQL Editor** → New query → paste all of `setup-phase7.sql` → **Run**. The last line should show `hq-images | false`.
+Until you do this, pasting image links works, but uploads won't.
+
+Where photos go:
+- **Dashboard:** 📷 **Add banner photo** at the top right of the big header.
+- **2027 Vision:** scroll down to **Vision board** → **＋ Add image**. Use ↑ ↓ ✎ ✕ on a photo to move, edit or remove it.
+- **Career, Made by Mina, Money, Home, Wellness, Relationships, Travel and each brand on Brands:** 📷 **Add header photo** at the top.
+
+## 3. Update your widgets
+Open Scriptable → tap and hold **Mina HQ** → **Edit** (or tap the ⋯ on it) → select all the code → delete → paste the new code from `mina-hq-widget.js` (or the `-COPY-THIS.txt` file) → **Done**. Your widgets update by themselves within a few minutes.
+
+## 4. New Home Screen icon (each iPhone/iPad where you added HQ)
+1. Press and hold the old Mina HQ icon → **Remove App** → **Remove from Home Screen** (or Delete Bookmark). Your data is safe, because it lives in your account.
+2. Safari → `https://panimre.github.io/mina-hq/` → Share → **Add to Home Screen** → Add.
+3. Open it from the new icon → sign in → **Settings → Notifications → Enable on this device**.
+
+---
+
 # Upload everything at once
-GitHub → `mina-hq` repo main page → **Add file → Upload files** → drag in **every file from mina-hq-all.zip** (plus your `endochat-logo.png`) → **Commit changes**. Then run, in order: `setup-phase2.sql` (if not done), `setup-phase4.sql`, `setup-phase5.sql`, `setup-phase6.sql`, deploy the `claude` and `hq` functions, restore your EndoChat backup, import your Blanks backup, and enter your Money balances. Then follow N3–N5 above for calendars, notifications and widgets.
+GitHub → `mina-hq` repo main page → **Add file → Upload files** → drag in **every file from mina-hq-all.zip** (plus your `endochat-logo.png`) → **Commit changes**. Then run, in order: `setup-phase2.sql` (if not done), `setup-phase4.sql`, `setup-phase5.sql`, `setup-phase6.sql`, `setup-phase7.sql`, deploy the `claude` and `hq` functions, restore your EndoChat backup, import your Blanks backup, and enter your Money balances. Then follow N3–N5 above for calendars, notifications and widgets.

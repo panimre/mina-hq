@@ -243,6 +243,29 @@ iOS refreshes widgets about every 15–30 minutes. They show what HQ last shared
 
 ---
 
+# Build 12: new sidebar, health planners, Plan and Reflect, printing
+
+**Upload only.** There's no SQL to run this time.
+GitHub → `mina-hq` → **Add file → Upload files** → drag in every file from the zip → **Commit changes**. Refresh HQ.
+
+- **Sidebar:**
+  - Tap ▾ / ▸ to open or close a section. Each device remembers what you left open.
+  - Tap ☆ next to a page to pin it under Favorites.
+  - Small numbers show what's due today.
+- **Health and Wellness:** opens to Fitness (weekly workout planner), Nutrition (weekly meals, saved meals, grocery list) and Self-Care (your habit tracker).
+  - When you add or edit a Wellness goal, set its Health area so it shows on the right page.
+- **Curriculum Development:** IB Unity, Master The Material and Mina Tutors Me as tabs. Bossy Fit By Mina is hidden, and its goals are kept in Goals.
+- **Monthly and Quarterly Reflection:** Plan | Reflect tabs.
+  - Tap ✎ Edit these prompts to change any prompt.
+  - Your old answers show under "Earlier answers."
+- **Print:** the 🖨 Print button is on Monthly and Quarterly Reflection, Goals (and each goal), 2027 Vision, Finances and every life-area page. Choose "With my answers" or "Blank."
+- **Connected calendars:**
+  - In Settings, each calendar has **Week view** and **Reminders** switches. Promo Plan starts with both off.
+  - Tap a synced event to see its details, with a button to edit it in Google, Apple Calendar or Outlook.
+- **Widgets:** update the Scriptable code again (same steps as Build 11, step 3) to show today's workout and meals, and to keep Promo Plan off the week widget.
+
+---
+
 # Build 11: pink & gold, glitter, photos, bigger widgets
 
 ## 1. Upload the files

@@ -210,12 +210,14 @@ function todayWidget(w, snap, family) {
   }
 
   txt(right, "NEXT UP", 9, { bold: true, color: C.soft });
-  if (upcoming.length) upcoming.slice(0, s.big ? limit : 2).forEach(e => bullet(right, `${e.time ? time12(e.time) + " " : ""}${e.t}`, { mark: "●", markColor: e.color ? new Color(e.color) : C.blush }));
+  if (upcoming.length) upcoming.slice(0, s.big ? limit : (d.workout && !d.workout.rest ? 1 : 2)).forEach(e => bullet(right, `${e.time ? time12(e.time) + " " : ""}${e.t}`, { mark: "●", markColor: e.color ? new Color(e.color) : C.blush }));
   else txt(right, "No more events", 12, { color: C.soft });
+  if (d.workout && !d.workout.rest) bullet(right, d.workout.t, { mark: d.workout.done ? "✓" : "💪", markColor: C.gold, color: d.workout.done ? C.soft : C.ink });
   if (!s.big && stepsOpen.length) bullet(right, `${stepsOpen.length} action step${stepsOpen.length === 1 ? "" : "s"} due`, { mark: "○", markColor: C.accent });
   if (s.big) {
     right.addSpacer(6);
     const extras = [
+      ...(d.meals || []).slice(0, 3).map(m => `🥗 ${m.slot}: ${m.t}`),
       ...d.bills.filter(b => !b.done).map(b => `◈ ${b.t}`),
       ...d.orders.filter(o => o.status !== "Done" && o.status !== "Shipped").map(o => `🧾 ${o.t}${o.client ? " · " + o.client : ""}`),
       ...d.posts.filter(p => p.status !== "Posted").map(p => `✎ ${p.t}`)
@@ -234,7 +236,7 @@ function weekWidget(w, snap, family) {
   const start = addDays(today, -dow);
   const keys = Array.from({ length: 7 }, (_, i) => addDays(start, i));
   const day = k => (snap.days || {})[k] || null;
-  const items = k => { const d = day(k); if (!d) return []; return [...d.events.map(e => ({ t: `${e.time ? time12(e.time) + " " : ""}${e.t}`, color: e.color })), ...d.steps.filter(x => !x.done).map(x => ({ t: `○ ${x.t}` })), ...d.orders.map(o => ({ t: `🧾 ${o.t}` })), ...d.posts.filter(p => p.status !== "Posted").map(p => ({ t: `✎ ${p.t}` }))]; };
+  const items = k => { const d = day(k); if (!d) return []; return [...(d.workout && !d.workout.rest ? [{ t: `💪 ${d.workout.t}` }] : []), ...d.events.filter(e => e.wk !== false).map(e => ({ t: `${e.time ? time12(e.time) + " " : ""}${e.t}`, color: e.color })), ...d.steps.filter(x => !x.done).map(x => ({ t: `○ ${x.t}` })), ...d.orders.map(o => ({ t: `🧾 ${o.t}` })), ...d.posts.filter(p => p.status !== "Posted").map(p => ({ t: `✎ ${p.t}` }))]; };
   const total = keys.filter(k => k >= today).reduce((n, k) => n + items(k).length, 0);
   w.url = SITE + "#week";
 

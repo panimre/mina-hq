@@ -1,5 +1,9 @@
 
 import { WHEEL_AREAS, wheelSvg, wheelAverage } from "./wheel.js";
+import { initNav, renderFavs, openFor, setBadges } from "./nav.js";
+import { mountReflect, renderReflectPage, reflectPrintParts, reflectPrintHtml, stepMonthKey } from "./reflect.js";
+import { mountPrint, openPrint } from "./print.js";
+import { loadHealth, mountHealth, renderFitness, renderNutrition, workoutOn, mealsOn, workoutLabel, toggleWorkoutDone, healthWeekData, HEALTH_SLOTS, fmtWorkoutTime } from "./health.js";
 import { initSync, refreshCalendars, refreshOne, syncedOccurrences, calendarStatus, forgetCalendar, CAL_COLORS, normalizeUrl } from "./sync.js";
 import { pushSupported, isStandalone, registerSW, deviceStatus, enablePush, disablePush, sendTest, NOTIFY_DEFAULTS } from "./notify.js";
 import { configured, sb, currentUser, signIn, signOut, sendReset, setPassword, loadDoc, saveDoc } from "./db.js";
@@ -29,6 +33,9 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
   ];
   const BRANDS = ["EndoChat", "Master The Material", "IB Unity", "Mina Tutors Me", "Bossy Fit By Mina", "Moments of Mina"];
   const CATEGORIES = [...LIFE_CATEGORIES, ...BRANDS];
+  const HIDDEN_BRANDS = ["Bossy Fit By Mina"];
+  const CURRICULUM_BRANDS = ["IB Unity", "Master The Material", "Mina Tutors Me"];
+  const VISIBLE_BRANDS = BRANDS.filter(b => !HIDDEN_BRANDS.includes(b));
   const QUARTERS = ["Q1", "Q2", "Q3", "Q4"];
   const GOAL_STATUSES = [["notstarted", "Not started"], ["active", "In progress"], ["onhold", "On hold"], ["complete", "Done"]];
   const EVENT_CATEGORIES = [...CATEGORIES, "Content", "Personal"];
@@ -503,7 +510,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
   }
 
   function validRoute(route) {
-    return ["dashboard", "vision", "goals", "ninety", "calendar", "money", "career", "business", "home", "wellness", "relationships", "travel", "habits", "monthly", "quarterly", "review", "settings", "brands", "today", "week", "notebook", ...Object.keys(sectionRoutes)].includes(route);
+    return ["dashboard", "vision", "goals", "ninety", "calendar", "money", "career", "business", "home", "wellness", "relationships", "travel", "habits", "monthly", "quarterly", "review", "settings", "brands", "today", "week", "notebook", "fitness", "nutrition", "selfcare", "curriculum", ...Object.keys(sectionRoutes)].includes(route);
   }
 
   function navigate(route) {
@@ -554,17 +561,6 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     if (!el) return;
     const r = el.getBoundingClientRect();
     sparkleBurst(r.left + r.width / 2, r.top + r.height / 2, big);
-  }
-
-  function setBrandsNav(open, remember = true) {
-    const sub = document.getElementById("nav-brands-sub");
-    const caret = document.getElementById("nav-brands-toggle");
-    if (!sub || !caret) return;
-    sub.hidden = !open;
-    caret.setAttribute("aria-expanded", String(open));
-    caret.textContent = open ? "▾" : "▸";
-    caret.setAttribute("aria-label", open ? "Hide brand tabs" : "Show brand tabs");
-    if (remember) { try { localStorage.setItem("mina-hq-brands-open", open ? "1" : "0"); } catch (_) {} }
   }
 
   function setTheme() {
@@ -675,7 +671,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     const syncedEvents = syncedOccurrences(RANGE_START_KEY, RANGE_END_KEY).map(o => ({
       id: o.id, title: o.title, date: o.date, occurrenceDate: o.date, time: o.time, endTime: o.endTime,
       category: "Synced", notes: [o.calName, o.location].filter(Boolean).join(" · "), source: "synced",
-      color: o.color, calName: o.calName, allDay: o.allDay, location: o.location, occurrenceId: o.id
+      color: o.color, calName: o.calName, calId: o.calId, allDay: o.allDay, location: o.location, occurrenceId: o.id
     }));
     return [...goalEvents, ...customEvents, ...contentEvents, ...syncedEvents]
       .filter(event => event.occurrenceDate && event.occurrenceDate >= RANGE_START_KEY && event.occurrenceDate <= RANGE_END_KEY)
@@ -799,10 +795,12 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     if (currentRoute === "week") { todayMode = "week"; weekKey = mondayOf(toDateKey(new Date())); currentRoute = "today"; }
     document.querySelectorAll(".nav-item").forEach(button => {
       const isBrandSub = Boolean(button.dataset.brand);
+      if (currentRoute === "brands" && button.dataset.route === "brands" && !isBrandSub) { button.classList.toggle("active", !["Moments of Mina"].includes(brandTab)); return; }
       const on = button.dataset.route === currentRoute && (!isBrandSub || button.dataset.brand === brandTab);
       button.classList.toggle("active", on);
     });
-    if (currentRoute === "brands" || currentRoute === "business") setBrandsNav(true, false);
+    openFor(currentRoute, currentRoute === "brands" ? brandTab : "");
+    try { setBadges(navBadges()); } catch (err) { console.warn("badges", err); }
 
     const routes = {
       dashboard: renderDashboard,
@@ -816,18 +814,23 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       wellness: () => renderFocusPage("wellness"),
       relationships: () => renderFocusPage("relationships"),
       travel: () => renderFocusPage("travel"),
-      habits: renderHabits,
+      habits: () => renderFocusPage("selfcare"),
+      selfcare: () => renderFocusPage("selfcare"),
+      fitness: () => renderFocusPage("fitness"),
+      nutrition: () => renderFocusPage("nutrition"),
+      curriculum: () => renderBrands("curriculum"),
       brands: renderBrands,
       today: () => renderDayPage("today"),
       notebook: renderNotebooks,
-      monthly: renderMonthly,
-      quarterly: renderQuarterly,
+      monthly: () => renderReflectPage("m"),
+      quarterly: () => renderReflectPage("q"),
       review: renderReview,
       settings: renderSettings,
       ...sectionRoutes
     };
     let html = (routes[currentRoute] || renderDashboard)();
     if (COVER_ROUTES.includes(currentRoute)) { const cover = coverHtml(currentRoute); html = html.replace(/<section class="page[^"]*">/, m => m + cover); }
+    if (currentRoute === "money") html = html.replace(/<section class="page[^"]*">/, m => m + `<div class="print-float"><button class="btn btn-secondary btn-small" data-action="print-page" type="button">🖨 Print</button></div>`);
     app.innerHTML = html;
     mountInk(app);
   }
@@ -982,7 +985,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
 
     return `
       <section class="page">
-        ${pageIntro("YOUR YEAR, YOUR WAY", "Your 2027 vision ♡", "Decide how you want the year to feel before it becomes a giant list of tasks.", `<button class="btn btn-primary" data-action="edit-year-vision" type="button">Edit year vision</button>`)}
+        ${pageIntro("YOUR YEAR, YOUR WAY", "Your 2027 vision ♡", "Decide how you want the year to feel before it becomes a giant list of tasks.", `<div class="inline-actions"><button class="btn btn-secondary" data-action="print-page" type="button">🖨 Print</button><button class="btn btn-primary" data-action="edit-year-vision" type="button">Edit year vision</button></div>`)}
 
         <div class="quote-card" style="margin-bottom:18px">
           <p class="section-kicker">YOUR WORD FOR 2027</p>
@@ -1041,7 +1044,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
 
     return `
       <section class="page">
-        ${pageIntro("BIG DREAMS, DOABLE STEPS", "Goals & action plans ✨", "Break each goal into action steps, tag them by quarter, and check them off as you go. Progress fills in on its own.", `<button class="btn btn-primary" data-action="add-goal" data-category="${e(BRANDS.includes(goalFilter) || LIFE_CATEGORIES.includes(goalFilter) ? goalFilter : "")}" type="button">＋ New goal</button>`)}
+        ${pageIntro("BIG DREAMS, DOABLE STEPS", "Goals & action plans ✨", "Break each goal into action steps, tag them by quarter, and check them off as you go. Progress fills in on its own.", `<div class="inline-actions"><button class="btn btn-secondary" data-action="print-page" type="button">🖨 Print</button><button class="btn btn-primary" data-action="add-goal" data-category="${e(BRANDS.includes(goalFilter) || LIFE_CATEGORIES.includes(goalFilter) ? goalFilter : "")}" type="button">＋ New goal</button></div>`)}
         ${quarterFocusCard()}
         <div class="goal-toolbar">
           <div class="filter-row">${goalCategorySelect()}${quarters}</div>
@@ -1141,6 +1144,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
           <div class="inline-actions" style="margin-top:14px">
             <button class="btn btn-primary btn-small" data-action="add-step" data-goal="${e(goal.id)}" data-quarter="${currentQuarter()}" type="button">＋ Add action step</button>
             <button class="btn btn-secondary btn-small" data-action="edit-goal" data-id="${e(goal.id)}" type="button">Edit goal</button>
+            <button class="btn btn-soft btn-small" data-action="print-goal" data-id="${e(goal.id)}" type="button">🖨 Print</button>
             <button class="btn btn-soft btn-small" data-action="delete-goal" data-id="${e(goal.id)}" type="button">Delete</button>
           </div>
           ${steps.length ? "" : `<p class="habit-footnote">Add action steps and the progress fills in on its own. Until then, it uses the % you set when editing the goal.</p>`}
@@ -1149,9 +1153,10 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       </section>`;
   }
 
-  function renderBrands() {
-    if (!BRANDS.includes(brandTab)) brandTab = BRANDS[0];
-    const tabs = BRANDS.map(brand => {
+  function renderBrands(mode = "all") {
+    const list = mode === "curriculum" ? CURRICULUM_BRANDS : VISIBLE_BRANDS;
+    if (!list.includes(brandTab)) brandTab = list[0];
+    const tabs = list.map(brand => {
       const goals = state.goals.filter(goal => goal.category === brand);
       return `<button class="filter-button ${brandTab === brand ? "active" : ""}" data-action="brand-tab" data-brand="${e(brand)}" type="button">${categoryMeta[brand].icon} ${e(brand)} <span class="tab-count">${goals.length}</span></button>`;
     }).join("");
@@ -1159,13 +1164,13 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     const q = currentQuarter();
     const qSteps = [];
     goals.forEach(goal => goalSteps(goal).forEach(step => { if (stepQuarter(step) === q) qSteps.push({ goal, step }); }));
-    const overview = BRANDS.map(brand => {
+    const overview = list.map(brand => {
       const p = categoryProgress(brand); const n = state.goals.filter(goal => goal.category === brand).length;
       return `<button class="brand-mini ${brand === brandTab ? "active" : ""}" data-action="brand-tab" data-brand="${e(brand)}" type="button"><span>${categoryMeta[brand].icon}</span><b>${e(categoryMeta[brand].short)}</b><small>${n ? `${n} goal${n === 1 ? "" : "s"} · ${p}%` : "No goals yet"}</small>${progressBar(p)}</button>`;
     }).join("");
     return `
       <section class="page">
-        ${pageIntro("GROW WHAT YOU OWN", "Brands ✦", "Goals for each of your brands, broken into action steps by quarter.", `<button class="btn btn-primary" data-action="add-goal" data-category="${e(brandTab)}" type="button">＋ ${e(categoryMeta[brandTab].short)} goal</button>`)}
+        ${mode === "curriculum" ? pageIntro("TEACH WHAT YOU KNOW", "Curriculum Development ✎", "IB Unity, Master The Material and Mina Tutors Me: goals and action steps for each.", `<button class="btn btn-primary" data-action="add-goal" data-category="${e(brandTab)}" type="button">＋ ${e(categoryMeta[brandTab].short)} goal</button>`) : pageIntro("GROW WHAT YOU OWN", "Brands ✦", "Goals for each of your brands, broken into action steps by quarter.", `<button class="btn btn-primary" data-action="add-goal" data-category="${e(brandTab)}" type="button">＋ ${e(categoryMeta[brandTab].short)} goal</button>`)}
         <div class="brand-overview">${overview}</div>
         <div class="filter-row brand-tabs">${tabs}</div>
         <div class="two-col" style="margin-top:14px">
@@ -1403,8 +1408,23 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     return rec;
   }
   // Everything in HQ that lands on one day (shared by Week, Dashboard and the widget/notification snapshot).
-  function collectDay(key, todayKey = toDateKey(new Date())) {
-    const events = getCalendarEvents().filter(ev => ev.occurrenceDate === key && ["custom", "synced", undefined].includes(ev.source));
+  function navBadges() {
+    const todayKey = toDateKey(new Date());
+    const rec = state.days?.[todayKey];
+    let today = 0, overdue = 0;
+    if (rec) today += (rec.top3 || []).filter((t, i) => t && !(rec.top3done || [])[i]).length + (rec.todos || []).filter(t => !t.done).length;
+    state.goals.forEach(goal => goalSteps(goal).forEach(step => { if (!step.done && step.due === todayKey) today++; if (!step.done && step.due && step.due < todayKey) overdue++; }));
+    const w = workoutOn(todayKey); if (w && !w.done && w.type !== "Rest day") today++;
+    const events = getCalendarEvents().filter(ev => ev.occurrenceDate === todayKey && ["custom", "synced", undefined].includes(ev.source)).length;
+    const bills = (moneyOnDate(todayKey) || []).filter(r => !r.done && r.kind !== "income" && r.kind !== "transfer").length;
+    const s = mbmSummaryApp ? (() => { try { return mbmSummaryApp(); } catch (_) { return null; } })() : null;
+    const ordersToday = (ordersDueOn(todayKey) || []).filter(o => o.status !== "Done" && o.status !== "Shipped").length;
+    const posts = (contentPosts() || []).filter(p => p.date === todayKey && p.status !== "Posted").length;
+    return { today, calendar: events, goals: overdue, money: bills, business: ordersToday + (s?.overdue || 0), "href:content.html": posts };
+  }
+  function calOpt(calId, opt) { const cal = (state.calendars || []).find(c => c.id === calId); return cal ? cal[opt] : undefined; }
+  function collectDay(key, todayKey = toDateKey(new Date()), forWeek = false) {
+    const events = getCalendarEvents().filter(ev => ev.occurrenceDate === key && ["custom", "synced", undefined].includes(ev.source) && !(forWeek && ev.source === "synced" && calOpt(ev.calId, "week") === false));
     const deadlines = state.goals.filter(goal => goal.deadline === key && !goalDone(goal));
     const steps = [];
     state.goals.forEach(goal => goalSteps(goal).forEach(step => {
@@ -1415,7 +1435,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     const orders = ordersDueOn(key) || [];
     const bills = moneyOnDate(key);
     const rec = state.days?.[key];
-    return { key, events, deadlines, steps, posts, orders, bills: bills || [], day: rec ? dayRecord(key) : null };
+    return { key, events, deadlines, steps, posts, orders, bills: bills || [], day: rec ? dayRecord(key) : null, workout: workoutOn(key), meals: mealsOn(key) };
   }
   function weekRange(start) { return Array.from({ length: 7 }, (_, i) => shiftKey(start, i)); }
   function shortDay(key) { return parseDateKey(key).toLocaleDateString("en-US", { weekday: "short" }); }
@@ -1437,11 +1457,12 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     const thisWeek = start === mondayOf(todayKey);
 
     const cols = days.map(key => {
-      const d = collectDay(key, todayKey);
+      const d = collectDay(key, todayKey, true);
       const rows = [];
       d.events.forEach(ev => rows.push(ev.source === "synced"
         ? `<div class="wk-item" data-action="synced-info" data-id="${e(ev.id)}"><i style="background:${e(ev.color)}"></i><span>${ev.time ? `<b>${e(formatEventTime(ev.time))}</b> ` : ""}${e(ev.title)}</span></div>`
         : `<div class="wk-item" data-action="edit-event" data-id="${e(ev.id)}"><i class="cat-${categoryClass(ev.category)}"></i><span>${ev.time ? `<b>${e(formatEventTime(ev.time))}</b> ` : ""}${e(ev.title)}</span></div>`));
+      if (d.workout) rows.push(`<div class="wk-item ${d.workout.done ? "done" : ""}">${d.workout.type !== "Rest day" ? `<button class="milestone-check sm ${d.workout.done ? "checked" : ""}" data-action="workout-toggle" data-date="${e(key)}" type="button" aria-label="Mark workout done">${d.workout.done ? "✓" : ""}</button>` : "<em>😌</em>"}<span class="click-row" data-route="fitness">💪 ${e(workoutLabel(d.workout))}</span></div>`);
       d.deadlines.forEach(goal => rows.push(`<div class="wk-item" data-action="open-goal" data-id="${e(goal.id)}"><em>🏁</em><span>${e(goal.title)}</span></div>`));
       d.steps.filter(x => !x.late).forEach(({ goal, step }) => rows.push(`<div class="wk-item ${step.done ? "done" : ""}"><button class="milestone-check sm ${step.done ? "checked" : ""}" data-action="toggle-step" data-goal="${e(goal.id)}" data-id="${e(step.id)}" type="button" aria-label="Toggle action step">${step.done ? "✓" : ""}</button><span class="click-row" data-action="open-goal" data-id="${e(goal.id)}">${e(step.title)}</span></div>`));
       d.bills.forEach(r => rows.push(`<div class="wk-item ${r.done ? "done" : ""}" data-route="money"><em>${r.kind === "income" ? "＋" : r.kind === "transfer" ? "⇄" : "◈"}</em><span>${e(r.name)}</span></div>`));
@@ -1478,7 +1499,8 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     const carry = prev ? (prev.todos || []).filter(t => !t.done).length + (prev.top3 || []).filter((t, i) => t && !(prev.top3done || [])[i]).length : 0;
     const q = quarterOfDate(shiftKey(start, 3)) || currentQuarter();
     const openSteps = [];
-    state.goals.forEach(goal => { if (goalDone(goal)) return; goalSteps(goal).forEach(step => { if (!step.done && !step.due && stepQuarter(step) === q) openSteps.push({ goal, step }); }); });
+    const wkMonth = stepMonthKey(shiftKey(start, 3));
+    state.goals.forEach(goal => { if (goalDone(goal)) return; goalSteps(goal).forEach(step => { if (!step.done && !step.due && (stepQuarter(step) === q || step.month === wkMonth)) openSteps.push({ goal, step }); }); });
     const overdue = [];
     if (thisWeek) state.goals.forEach(goal => goalSteps(goal).forEach(step => { if (!step.done && step.due && step.due < start) overdue.push({ goal, step }); }));
     const stepRow = ({ goal, step }, late = false) => `<div class="step-item"><button class="milestone-check" data-action="toggle-step" data-goal="${e(goal.id)}" data-id="${e(step.id)}" type="button" aria-label="Mark action step done"></button><div class="step-copy click-row" data-action="open-goal" data-id="${e(goal.id)}"><strong>${e(step.title)}</strong><span>${late ? `<span class="late">Overdue · was due ${e(formatDate(step.due).replace(/, \d{4}$/, ""))}</span> · ` : ""}${e(goal.title)}</span></div></div>`;
@@ -1525,7 +1547,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     const start = mondayOf(todayKey);
     const rec = weekRecord(start);
     const strip = weekRange(start).map(key => {
-      const d = collectDay(key, todayKey);
+      const d = collectDay(key, todayKey, true);
       const n = d.events.length + d.steps.filter(x => !x.late && !x.step.done).length + d.orders.length + d.posts.filter(p => p.status !== "Posted").length + d.deadlines.length;
       const first = d.events.find(ev => ev.time) || d.events[0];
       return `<button class="dw-day ${key === todayKey ? "is-today" : ""} ${key < todayKey ? "is-past" : ""}" data-action="week-open-day" data-date="${e(key)}" data-where="today" type="button"><span>${e(shortDay(key))}</span><strong>${parseDateKey(key).getDate()}</strong><small>${n ? `${n} item${n === 1 ? "" : "s"}` : "—"}</small>${first ? `<em>${first.time ? e(formatEventTime(first.time)) + " " : ""}${e(first.title)}</em>` : ""}</button>`;
@@ -1592,6 +1614,10 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       block("Content", "✎", dayContent === null ? `<p class="day-empty">Loading…</p>` : dayContent.length ? dayContent.map(p => `<div class="day-row ${p.status === "Posted" ? "done" : ""}"><span>${p.icon}</span><a class="click-row" href="${e(p.href)}" style="flex:1;min-width:0;display:grid;color:inherit;text-decoration:none"><b>${e(p.title)}</b><small>${e(p.brandName)}${p.time ? " · " + e(formatEventTime(p.time)) : ""} · ${e(p.status)}</small></a>${p.status === "Posted" ? `<span class="soft-chip">Posted</span>` : `<button class="icon-text-button" data-action="content-posted" data-id="${e(p.id)}" type="button">Mark posted</button>`}</div>`).join("") : `<p class="day-empty">No posts scheduled.</p>`, ` <a class="icon-text-button" href="content.html">Open</a>`),
       dayOrders && dayOrders.length ? block("Made by Mina orders", "◆", dayOrders.map(o => `<div class="day-row ${o.status === "Done" || o.status === "Shipped" ? "done" : ""}"><span>🧾</span><div class="click-row" data-route="business"><b>${e(o.item || "Order")}</b><small>${e(o.client || "")}${o.client ? " · " : ""}${e(o.status || "Pending")}</small></div></div>`).join("")) : "",
       block("EndoChat", "🎙", endo === null ? `<p class="day-empty">Loading…</p>` : endo.length ? endo.map(x => `<a class="day-row ${x.done ? "done" : ""}" href="${e(x.href)}"><span>${x.icon}</span><div><b>${e(x.title)}</b><small>${e(x.detail)}</small></div></a>`).join("") : `<p class="day-empty">Nothing for EndoChat.</p>`),
+      (workoutOn(key) || mealsOn(key)) ? block("Health", "💪", [
+        workoutOn(key) ? (() => { const w = workoutOn(key); return `<div class="day-row ${w.done ? "done" : ""}">${w.type !== "Rest day" ? `<button class="milestone-check ${w.done ? "checked" : ""}" data-action="workout-toggle" data-date="${e(key)}" type="button" aria-label="Mark workout done">${w.done ? "✓" : ""}</button>` : `<span>😌</span>`}<div class="click-row" data-route="fitness"><b>${e(workoutLabel(w))}</b><small>${[w.time ? fmtWorkoutTime(w.time) : "", (w.exercises || []).map(x => x.name).slice(0, 3).join(", ")].filter(Boolean).map(e).join(" · ") || "Workout"}</small></div></div>`; })() : "",
+        mealsOn(key) ? `<div class="day-row click-row" data-route="nutrition"><span>🥗</span><div><b>Meals</b><small>${HEALTH_SLOTS.filter(([s]) => mealsOn(key)[s]).map(([s, l]) => `${l}: ${e(mealsOn(key)[s])}`).join(" · ")}</small></div></div>` : ""
+      ].join(""), ` <button class="icon-text-button" data-route="fitness" type="button">Open</button>`) : "",
       showHabits ? block("Habits", "✓", state.habits.map(h => `<div class="day-row ${h.checks[wi] ? "done" : ""}"><button class="milestone-check ${h.checks[wi] ? "checked" : ""}" data-action="toggle-habit" data-id="${e(h.id)}" data-day="${wi}" type="button" aria-label="${e(h.name)}">${h.checks[wi] ? "✓" : ""}</button><div><b>${e(h.name)}</b><small>${e(h.mini || "")}</small></div></div>`).join("")) : ""
     ].join("");
 
@@ -1795,8 +1821,41 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     wellness: {
       category: "Wellness",
       kicker: "CARE FOR THE PERSON BUILDING IT",
-      title: "Wellness & self-care ☼",
+      title: "Health and wellness ☼",
       subtitle: "Choose repeatable care, flexible routines, and low-energy options that still count.",
+      cards: [
+        ["Two dates monthly", "Put two restorative activities on the calendar before the month gets crowded."],
+        ["Journal gently", "Aim for three honest check-ins each week, even when they are only a few lines."],
+        ["Rest on purpose", "Protect recovery as a requirement for the plan, not a reward after burnout."]
+      ]
+    },
+    fitness: {
+      category: "Wellness", area: "Fitness",
+      kicker: "STRONG ON PURPOSE",
+      title: "Fitness 💪",
+      subtitle: "Plan your training week, check off workouts, and watch your consistency add up.",
+      cards: [
+        ["Move most days", "Pick the days you'll train and protect them like appointments."],
+        ["Progress, not perfection", "Track sets, reps and minutes so you can see yourself getting stronger."],
+        ["Recovery counts", "Plan rest and mobility days so your body can keep up with your goals."]
+      ]
+    },
+    nutrition: {
+      category: "Wellness", area: "Nutrition",
+      kicker: "FUEL THE LIFE YOU'RE BUILDING",
+      title: "Nutrition 🥗",
+      subtitle: "Plan the week's meals, prep ahead, and walk into the store with a list.",
+      cards: [
+        ["Plan before the week", "Decide meals on the weekend so weeknights stay easy."],
+        ["Prep once, eat well", "Pick a prep day and make a few staples that carry you through."],
+        ["Go-to meals", "Save the meals you love so planning takes minutes."]
+      ]
+    },
+    selfcare: {
+      category: "Wellness", area: "Self-Care",
+      kicker: "CONTINUE, DON'T RESTART",
+      title: "Self-care ✓",
+      subtitle: "Small rituals, gentle habits and rest on purpose, with no streak pressure.",
       cards: [
         ["Two dates monthly", "Put two restorative activities on the calendar before the month gets crowded."],
         ["Journal gently", "Aim for three honest check-ins each week, even when they are only a few lines."],
@@ -1918,7 +1977,8 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
 
   function renderFocusPage(key, embedded = false) {
     const config = focusData(key);
-    const goals = state.goals.filter(goal => goal.category === config.category);
+    const area = focusConfig[key].area || "";
+    const goals = state.goals.filter(goal => goal.category === config.category && (area ? goal.area === area : !(key === "wellness" && goal.area)));
     const milestones = state.milestones[key] || [];
     const completedMilestones = milestones.filter(item => item.done).length;
     const fpath = `focus:${key}`, mpath = `milestones:${key}`;
@@ -1951,8 +2011,9 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
         </div>`;
     return `
       <section class="page">
-        ${pageIntro(config.kicker, e(config.title), config.subtitle, `<div class="inline-actions"><button class="btn btn-secondary" data-action="edit-focus-heading" data-key="${e(key)}" type="button">✎ Edit heading</button><button class="btn btn-primary" data-action="add-goal" data-category="${e(config.category)}" type="button">＋ Add goal here</button></div>`)}
-        <div class="focus-grid">${cards}</div>
+        ${pageIntro(config.kicker, e(config.title), config.subtitle, `<div class="inline-actions"><button class="btn btn-secondary" data-action="edit-focus-heading" data-key="${e(key)}" type="button">✎ Edit heading</button><button class="btn btn-secondary" data-action="print-page" type="button">🖨 Print</button><button class="btn btn-primary" data-action="add-goal" data-category="${e(config.category)}" data-area="${e(area)}" type="button">＋ Add goal here</button></div>`)}
+        ${key === "fitness" ? renderFitness() : key === "nutrition" ? renderNutrition() : key === "selfcare" ? habitsSection() : ""}
+        <div class="focus-grid" style="margin-top:18px">${cards}</div>
         <div class="two-col" style="margin-top:18px">
           <section class="content-card">
             <div class="card-header"><div><p class="section-kicker">GOALS IN MOTION</p><h3 class="card-title">What you are building</h3></div><span class="soft-chip">${goals.length} goals</span></div>
@@ -1963,6 +2024,21 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
             <div class="milestone-list">${milestoneHtml}</div>
           </section>
         </div>
+      </section>`;
+  }
+
+  function habitsSection() {
+    const totalChecks = state.habits.reduce((sum, habit) => sum + habit.checks.filter(Boolean).length, 0);
+    const header = `<div class="week-label">Habit + gentle version</div>${DAYS.map(day => `<div class="week-label">${day}</div>`).join("")}`;
+    const rows = state.habits.map(habit => `
+      <div class="habit-name"><strong>${e(habit.name)}</strong><span>${e(habit.mini)} · ${e(habit.target)}</span></div>
+      ${DAYS.map((day, index) => `<button class="habit-day ${habit.checks[index] ? "checked" : ""}" data-action="toggle-habit" data-id="${e(habit.id)}" data-day="${index}" type="button" aria-label="${e(habit.name)}, ${day}: ${habit.checks[index] ? "checked" : "not checked"}">${habit.checks[index] ? "✓" : ""}</button>`).join("")}`).join("");
+    return `
+      <section class="habit-panel" style="margin-top:18px">
+        <div class="habit-head"><div><p class="section-kicker">HABIT TRACKER</p><h3 class="card-title">Small rituals still count</h3></div><div class="inline-actions"><span class="soft-chip">${totalChecks} check-ins</span><button class="btn btn-soft btn-small" data-action="add-habit" type="button">＋ New habit</button></div></div>
+        <div class="week-strip">${header}${rows}</div>
+        <p class="habit-footnote">No penalties for missed days, only useful information about what worked. ${state.habits.length ? `<button class="link-button" data-action="edit-habit" data-id="${e(state.habits[0].id)}" type="button">Edit habits</button>` : ""}</p>
+        <div class="compact-list" style="margin-top:10px">${state.habits.map(habit => `<article class="compact-item"><div class="next-icon">✓</div><div><h4>${e(habit.name)}</h4><p>${e(habit.mini)}</p></div><button class="icon-text-button" data-action="edit-habit" data-id="${e(habit.id)}" type="button">Edit</button></article>`).join("")}</div>
       </section>`;
   }
 
@@ -2006,6 +2082,55 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     }).join("")}</div>`;
   }
   const COLOR_NAMES = ["Blue", "Rose", "Sage", "Orange", "Purple", "Teal", "Gold", "Olive"];
+  function migrateCalendars() {
+    let changed = false;
+    (state.calendars || []).forEach(cal => {
+      if (cal.week === undefined && cal.remind === undefined && /addevent\.com/i.test(cal.url || "")) { cal.week = false; cal.remind = false; changed = true; }
+    });
+    if (changed) saveData("");
+  }
+  function calendarProvider(cal) {
+    const u = String(cal?.url || "");
+    if (/google\.com/i.test(u)) return { name: "Google Calendar", kind: "google" };
+    if (/icloud\.com/i.test(u)) return { name: "Apple Calendar", kind: "icloud" };
+    if (/office365\.com|outlook\.|live\.com/i.test(u)) return { name: "Outlook", kind: "outlook" };
+    return { name: "", kind: "other" };
+  }
+  function openInAppUrl(kind, dateKey) {
+    const [y, m, d] = dateKey.split("-").map(Number);
+    if (kind === "google") return `https://calendar.google.com/calendar/r/day/${y}/${m}/${d}`;
+    if (kind === "outlook") return `https://outlook.office.com/calendar/view/day/${y}/${m}/${d}`;
+    if (kind === "icloud") {
+      const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+      if (ios) return `calshow:${Math.round((new Date(y, m - 1, d, 12).getTime() - Date.UTC(2001, 0, 1)) / 1000)}`;
+      return "https://www.icloud.com/calendar/";
+    }
+    return "";
+  }
+  function syncedDetails(ev) {
+    const cal = (state.calendars || []).find(c => c.id === ev.calId);
+    const prov = calendarProvider(cal);
+    const when = `${longDate(ev.occurrenceDate)}${ev.time ? ` · ${formatEventTime(ev.time)}${ev.endTime ? "–" + formatEventTime(ev.endTime) : ""}` : " · All day"}`;
+    openModal({
+      title: ev.title,
+      kicker: (ev.calName || "CALENDAR").toUpperCase(),
+      submitLabel: "Close",
+      fields: [
+        { type: "note", label: `🕑 ${when}` },
+        ...(ev.location ? [{ type: "note", label: `📍 ${ev.location}` }] : []),
+        { type: "note", label: prov.kind === "other" ? "This calendar belongs to someone else, so it can't be edited. It's read-only in Mina HQ." : `To change this event, open it in ${prov.name}. Changes show up in HQ the next time it refreshes.` }
+      ],
+      onSubmit: () => closeModal()
+    });
+    const url = prov.kind !== "other" ? openInAppUrl(prov.kind, ev.occurrenceDate) : "";
+    if (url) {
+      const actions = modalForm.querySelector(".form-actions");
+      const link = document.createElement("a");
+      link.className = "btn btn-primary"; link.href = url; link.target = "_blank"; link.rel = "noopener";
+      link.textContent = `✎ Edit in ${prov.name}`;
+      actions?.prepend(link);
+    }
+  }
   function calendarModal(cal = null) {
     const used = (state.calendars || []).map(c => c.color);
     const nextColor = CAL_COLORS.find(c => !used.includes(c)) || CAL_COLORS[0];
@@ -2022,7 +2147,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       onSubmit: values => {
         const url = normalizeUrl(values.url);
         if (!/^https:\/\/\S+$/i.test(url)) { showToast("Paste the full link. It starts with https:// or webcal://"); return; }
-        const record = { id: cal?.id || uid("cal"), name: (values.name || "").trim() || "Calendar", url, color: CAL_COLORS[COLOR_NAMES.indexOf(values.color)] || nextColor, show: cal ? cal.show !== false : true };
+        const record = { id: cal?.id || uid("cal"), name: (values.name || "").trim() || "Calendar", url, color: CAL_COLORS[COLOR_NAMES.indexOf(values.color)] || nextColor, show: cal ? cal.show !== false : true, ...(cal ? { week: cal.week, remind: cal.remind } : /addevent\.com/i.test(url) ? { week: false, remind: false } : {}) };
         if (!state.calendars) state.calendars = [];
         if (cal) { if (cal.url !== url) forgetCalendar(cal.id); state.calendars = state.calendars.map(c => c.id === cal.id ? record : c); }
         else state.calendars.push(record);
@@ -2040,6 +2165,8 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       const when = st.loading ? "Loading…" : st.error ? `⚠ ${e(st.error)}` : st.at ? `Updated ${e(new Date(st.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}` : "Not loaded yet";
       return `<div class="cal-row"><span class="cal-swatch" style="background:${e(cal.color)}"></span><div class="cal-row-copy"><b>${e(cal.name)}</b><small class="${st.error ? "late" : ""}">${when}${cal.show === false ? " · hidden" : ""}</small></div>
         <button class="icon-text-button" data-action="cal-toggle" data-id="${e(cal.id)}" type="button">${cal.show === false ? "Show" : "Hide"}</button>
+        <button class="cal-flag ${cal.week === false ? "" : "on"}" data-action="cal-flag" data-flag="week" data-id="${e(cal.id)}" type="button" aria-pressed="${cal.week !== false}">${cal.week === false ? "○" : "●"} Week view</button>
+        <button class="cal-flag ${cal.remind === false ? "" : "on"}" data-action="cal-flag" data-flag="remind" data-id="${e(cal.id)}" type="button" aria-pressed="${cal.remind !== false}">${cal.remind === false ? "○" : "●"} Reminders</button>
         <button class="icon-text-button" data-action="cal-refresh" data-id="${e(cal.id)}" type="button">Refresh</button>
         <button class="icon-text-button" data-action="cal-edit" data-id="${e(cal.id)}" type="button">Edit</button>
         <button class="icon-text-button" data-action="cal-remove" data-id="${e(cal.id)}" type="button">Remove</button></div>`;
@@ -2122,7 +2249,9 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       const day = {
         top3: rec ? rec.top3.map((t, j) => t ? { t, done: Boolean(rec.top3done[j]) } : null).filter(Boolean) : [],
         todos: rec ? rec.todos.map(t => ({ t: t.title, done: Boolean(t.done) })) : [],
-        events: d.events.map(ev => ({ t: ev.title, time: ev.time || "", end: ev.endTime || "", cal: ev.source === "synced" ? ev.calName : ev.category, color: ev.source === "synced" ? ev.color : "" })),
+        events: d.events.map(ev => ({ t: ev.title, time: ev.time || "", end: ev.endTime || "", cal: ev.source === "synced" ? ev.calName : ev.category, color: ev.source === "synced" ? ev.color : "", ...(ev.source === "synced" && calOpt(ev.calId, "week") === false ? { wk: false } : {}) })),
+        workout: d.workout ? { t: workoutLabel(d.workout), done: Boolean(d.workout.done), time: d.workout.time || "", rest: d.workout.type === "Rest day" } : null,
+        meals: d.meals ? HEALTH_SLOTS.filter(([s]) => d.meals[s]).map(([s, l]) => ({ slot: l, t: d.meals[s] })) : [],
         steps: d.steps.filter(x => !x.late).map(({ goal, step }) => ({ t: step.title, goal: goal.title, done: Boolean(step.done), id: goal.id })),
         deadlines: d.deadlines.map(goal => ({ t: goal.title, p: goalProgress(goal) })),
         orders: d.orders.map(o => ({ t: o.item || "Order", client: o.client || "", status: o.status || "Pending" })),
@@ -2148,7 +2277,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
         plan.push({ id: `m:${key}`, at: atLocal(key, n.morningTime).toISOString(), title: `Good morning ☀ ${parseDateKey(key).toLocaleDateString("en-US", { weekday: "long" })}`, body: parts.length ? parts.join("\n") : "Nothing scheduled. A good day to move a goal forward.", url: "./#today" });
       }
       if (n.events) {
-        d.events.filter(ev => ev.time).forEach(ev => {
+        d.events.filter(ev => ev.time && !(ev.source === "synced" && calOpt(ev.calId, "remind") === false)).forEach(ev => {
           const at = atLocal(key, ev.time); at.setMinutes(at.getMinutes() - Number(n.eventLead || 15));
           plan.push({ id: `e:${key}:${ev.time}:${short(ev.title, 30)}`, at: at.toISOString(), title: short(ev.title, 80), body: `${formatEventTime(ev.time)}${ev.endTime ? "–" + formatEventTime(ev.endTime) : ""} · in ${Number(n.eventLead) < 60 ? n.eventLead + " min" : Number(n.eventLead) / 60 + " hr"}${ev.location ? " · " + short(ev.location, 40) : ""}${ev.source === "synced" ? " · " + ev.calName : ""}`, url: "./#today" });
         });
@@ -2283,8 +2412,8 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     const input = modalForm.querySelector('input[type="file"]');
     if (input) { input.accept = "image/*"; input.classList.add("file-control"); }
   }
-  const COVER_ROUTES = ["career", "business", "money", "home", "wellness", "relationships", "travel", "brands"];
-  function coverKey(route) { return route === "brands" ? `brand:${brandTab}` : route; }
+  const COVER_ROUTES = ["career", "business", "money", "home", "wellness", "relationships", "travel", "brands", "curriculum", "fitness", "nutrition", "selfcare", "habits"];
+  function coverKey(route) { return route === "brands" || route === "curriculum" ? `brand:${brandTab}` : route === "habits" ? "selfcare" : route; }
   function coverHtml(route) {
     const key = coverKey(route);
     const src = state.pageImages?.[key];
@@ -2303,6 +2432,88 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
         <div class="card-header"><div><p class="section-kicker">VISION BOARD</p><h3 class="card-title">See the life you're building</h3></div><button class="btn btn-primary btn-small" data-action="vb-add" type="button">＋ Add image</button></div>
         ${items.length ? `<div class="vboard">${tiles}</div>` : `<button class="vb-empty" data-action="vb-add" type="button" style="width:100%;margin-top:12px;background:transparent;font:inherit;cursor:pointer"><span>✦<br /><b>Start your vision board</b><br />Upload photos or paste image links from Pinterest, Canva or the web.</span></button>`}
       </section>`;
+  }
+
+  // ---------- Print builders ----------
+  const PR_BOX = done => `<span class="pr-box ${done ? "on" : ""}">${done ? "✓" : ""}</span>`;
+  const prLines = n => `<div class="pr-lines" style="--n:${n}"></div>`;
+  function goalBlock(goal, blank) {
+    if (blank) return `<div class="pr-goal"><h3>Goal: <span class="pr-fill"></span></h3><div class="pr-grid2"><div><h4>Why it matters</h4>${prLines(2)}</div><div><h4>Measure of success</h4>${prLines(2)}</div></div><div class="pr-grid2"><div><h4>Deadline</h4>${prLines(1)}</div><div><h4>Next best action</h4>${prLines(1)}</div></div><h4>Action steps</h4>${Array.from({ length: 7 }, () => `<div class="pr-check">${PR_BOX(false)}<span class="pr-fill"></span><small>Q__ · due ____</small></div>`).join("")}</div>`;
+    const steps = goalSteps(goal).slice().sort((x, y) => String(x.quarter || "Q9").localeCompare(String(y.quarter || "Q9")) || String(x.due || "9").localeCompare(String(y.due || "9")));
+    return `<div class="pr-goal"><h3>${e(goal.title)} <small>${e(goal.category)}${goal.area ? " · " + e(goal.area) : ""} · ${goalProgress(goal)}% · due ${e(formatDate(goal.deadline))}</small></h3>
+      <div class="pr-bar"><i style="width:${goalProgress(goal)}%"></i></div>
+      ${goal.why ? `<p><b>Why:</b> ${e(goal.why)}</p>` : ""}${goal.measure ? `<p><b>Measure:</b> ${e(goal.measure)}</p>` : ""}
+      ${steps.length ? `<h4>Action steps</h4>${steps.map(s => `<div class="pr-check">${PR_BOX(s.done)}<span>${e(s.title)}</span><small>${[s.quarter, s.due ? formatDate(s.due).replace(/, \d{4}$/, "") : ""].filter(Boolean).map(e).join(" · ")}</small></div>`).join("")}` : goal.nextAction ? `<p><b>Next:</b> ${e(goal.nextAction)}</p>` : ""}
+    </div>`;
+  }
+  function goalsPrintHtml(goals, blank, title = "Goals & action plans") {
+    if (blank) return `<h1 class="pr-title">${e(title)}</h1>${[0, 1].map(() => goalBlock(null, true)).join("")}`;
+    return `<h1 class="pr-title">${e(title)}</h1>${goals.map(g => goalBlock(g, false)).join("") || "<p>No goals yet.</p>"}`;
+  }
+  function focusPrintHtml(route, blank) {
+    const key = route === "habits" ? "selfcare" : route;
+    const cfg = focusData(key);
+    const area = focusConfig[key].area || "";
+    const goals = state.goals.filter(g => g.category === cfg.category && (area ? g.area === area : !(key === "wellness" && g.area)) && !goalDone(g));
+    const ms = state.milestones[key] || [];
+    const parts = [`<h1 class="pr-title">${e(cfg.title)}</h1>${cfg.subtitle ? `<p class="pr-lead">${e(cfg.subtitle)}</p>` : ""}`];
+    if (key === "fitness") parts.push(fitnessPrint(blank));
+    if (key === "nutrition") parts.push(nutritionPrint(blank));
+    if (key === "selfcare") parts.push(habitsPrint(blank));
+    parts.push(`<h2 class="pr-sub">Focus</h2><div class="pr-grid3">${(blank ? [1, 2, 3].map(n => ({ title: "", copy: "" })) : cfg.cards).map((c, i) => `<div class="pr-card"><h4>Focus ${i + 1}${c.title ? `: ${e(c.title)}` : ""}</h4>${c.copy ? `<p>${e(c.copy)}</p>` : prLines(3)}</div>`).join("")}</div>`);
+    parts.push(`<h2 class="pr-sub">Goals</h2>${blank ? goalBlock(null, true) : goals.map(g => goalBlock(g, false)).join("") || "<p>No goals yet.</p>"}`);
+    parts.push(`<h2 class="pr-sub">Milestones</h2>${blank ? Array.from({ length: 5 }, () => `<div class="pr-check">${PR_BOX(false)}<span class="pr-fill"></span></div>`).join("") : ms.map(m => `<div class="pr-check">${PR_BOX(m.done)}<span>${e(m.title)}</span></div>`).join("") || "<p>No milestones yet.</p>"}`);
+    return parts.join("");
+  }
+  function fitnessPrint(blank) {
+    const wk = healthWeekData(mondayOf(toDateKey(new Date())));
+    return `<h2 class="pr-sub">Workout plan · week of ${e(longDate(wk.days[0]))}</h2><table class="pr-table"><thead><tr><th>Day</th><th>Workout</th><th>Exercises</th><th>Min</th><th>Done</th></tr></thead><tbody>${wk.workouts.map(({ key, w }) => `<tr><td><b>${e(shortDay(key))} ${parseDateKey(key).getDate()}</b></td><td>${blank || !w ? "" : e(w.type || "")}${!blank && w?.time ? `<br /><small>${e(fmtWorkoutTime(w.time))}</small>` : ""}</td><td>${blank || !w ? "" : (w.exercises || []).map(x => `${e(x.name)}${x.sets ? ` ${e(x.sets)}×${e(x.reps)}` : ""}${x.weight ? ` @ ${e(x.weight)}` : ""}`).join("<br />")}${!blank && w?.notes ? `<br /><small>${e(w.notes)}</small>` : ""}</td><td>${blank || !w ? "" : e(w.mins || "")}</td><td>${PR_BOX(!blank && w?.done)}</td></tr>`).join("")}</tbody></table><p class="pr-lead">Weekly goal: ${blank ? "____ workouts · ____ minutes" : `${e(wk.goal.workouts)} workouts · ${e(wk.goal.minutes)} minutes`}</p>`;
+  }
+  function nutritionPrint(blank) {
+    const wk = healthWeekData(mondayOf(toDateKey(new Date())));
+    return `<h2 class="pr-sub">Meal plan · week of ${e(longDate(wk.days[0]))}</h2><table class="pr-table"><thead><tr><th>Day</th>${HEALTH_SLOTS.map(([, l]) => `<th>${l}</th>`).join("")}</tr></thead><tbody>${wk.meals.map(({ key, m }) => `<tr><td><b>${e(shortDay(key))} ${parseDateKey(key).getDate()}</b>${!blank && m?.prep ? "<br /><small>🍱 prep</small>" : ""}</td>${HEALTH_SLOTS.map(([s]) => `<td>${blank || !m ? "" : e(m[s] || "")}</td>`).join("")}</tr>`).join("")}</tbody></table>
+      <h2 class="pr-sub">Grocery list</h2><div class="pr-cols2">${blank || !wk.grocery.length ? Array.from({ length: 16 }, () => `<div class="pr-check">${PR_BOX(false)}<span class="pr-fill"></span></div>`).join("") : wk.grocery.map(g => `<div class="pr-check">${PR_BOX(g.done)}<span>${e(g.t)}</span></div>`).join("")}</div>`;
+  }
+  function habitsPrint(blank) {
+    const habits = state.habits;
+    return `<h2 class="pr-sub">Habit tracker</h2><table class="pr-table pr-habits"><thead><tr><th>Habit</th>${DAYS.map(d => `<th>${e(d)}</th>`).join("")}</tr></thead><tbody>${(habits.length ? habits : [{ name: "" }, { name: "" }, { name: "" }]).map(h => `<tr><td>${blank && !habits.length ? "" : `<b>${e(h.name)}</b>${h.mini ? `<br /><small>${e(h.mini)}</small>` : ""}`}</td>${DAYS.map((d, i) => `<td class="c">${PR_BOX(!blank && h.checks?.[i])}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  }
+  function visionPrintHtml(blank) {
+    const cards = CATEGORIES.filter(c => state.vision[c]).map(c => { const v = state.vision[c]; return `<div class="pr-card"><h4>${e(c)}</h4>${blank ? prLines(3) : `<p><b>${e(v.title)}</b></p><p>${e(v.intention)}</p>`}</div>`; }).join("");
+    const board = (state.visionBoard || []).map(item => { const url = imgUrl(item.src); return url ? `<figure class="pr-photo"><img src="${e(url)}" alt="" />${item.caption ? `<figcaption>${e(item.caption)}</figcaption>` : ""}</figure>` : ""; }).join("");
+    return `<h1 class="pr-title">My 2027 vision</h1>
+      <div class="pr-quote"><h4>My word for 2027</h4>${blank ? prLines(1) : `<p class="pr-word">${e(state.profile.theme)}</p><p>${e(state.profile.visionStatement)}</p>`}</div>
+      <div class="pr-grid2">${cards}</div>
+      <h2 class="pr-sub pr-break">Vision board</h2>${blank || !board ? `<div class="pr-board-blank">${Array.from({ length: 6 }, () => "<div></div>").join("")}</div>` : `<div class="pr-board">${board}</div>`}`;
+  }
+  function moneyPrintHtml(blank) {
+    const goals = state.goals.filter(g => g.category === "Money & Savings" && !goalDone(g));
+    const today = new Date(); const rows = [];
+    if (!blank) for (let i = 0; i < 31; i++) { const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i); const k = toDateKey(d); (moneyOnDate(k) || []).forEach(r => rows.push({ k, ...r })); }
+    return `<h1 class="pr-title">Finances</h1>
+      <h2 class="pr-sub">Next 30 days</h2>${blank ? `<table class="pr-table"><thead><tr><th>Date</th><th>Bill / income</th><th>Amount</th><th>Paid</th></tr></thead><tbody>${Array.from({ length: 12 }, () => `<tr><td></td><td></td><td></td><td>${PR_BOX(false)}</td></tr>`).join("")}</tbody></table>` : `<table class="pr-table"><thead><tr><th>Date</th><th>Bill / income</th><th>Amount</th><th>Done</th></tr></thead><tbody>${rows.map(r => `<tr><td>${e(shortDay(r.k))} ${parseDateKey(r.k).getDate()}</td><td>${e(r.name)}<br /><small>${e(r.label || "")}</small></td><td>${e(r.amountText || "")}</td><td>${PR_BOX(r.done)}</td></tr>`).join("") || `<tr><td colspan="4">Set your balances in Finances to see bills here.</td></tr>`}</tbody></table>`}
+      <h2 class="pr-sub">Money goals</h2>${blank ? goalBlock(null, true) : goals.map(g => goalBlock(g, false)).join("") || "<p>No goals yet.</p>"}`;
+  }
+  function printCurrentPage() {
+    const r = currentRoute;
+    if (r === "monthly" || r === "quarterly") {
+      const kind = r === "monthly" ? "m" : "q";
+      const info = reflectPrintParts(kind);
+      openPrint({ title: `${info.label}`, parts: [["plan", "Plan"], ["reflect", "Reflect"], ["both", "Plan and Reflect"]], defaultPart: info.tab, build: (blank, part) => reflectPrintHtml(kind, blank, part) });
+      return;
+    }
+    if (r === "goals") {
+      if (goalDetailId && state.goals.some(g => g.id === goalDetailId)) { const g = state.goals.find(x => x.id === goalDetailId); openPrint({ title: "this goal", build: blank => goalsPrintHtml([g], blank, g.title) }); return; }
+      openPrint({ title: "goals", choices: { label: "Which goals", options: [["active", "Active goals"], ["filter", goalFilter === "All" ? "All goals (incl. complete)" : `Only ${goalFilter}`]] }, build: (blank, part, choice) => {
+        let list = state.goals.filter(g => choice === "filter" ? (goalFilter === "All" ? true : goalFilter === "Brands" ? BRANDS.includes(g.category) : g.category === goalFilter) : !goalDone(g));
+        return goalsPrintHtml(list, blank);
+      } });
+      return;
+    }
+    if (r === "vision") { openPrint({ title: "your 2027 vision", build: blank => visionPrintHtml(blank) }); return; }
+    if (r === "money") { openPrint({ title: "Finances", build: blank => moneyPrintHtml(blank) }); return; }
+    if (focusConfig[r === "habits" ? "selfcare" : r]) { openPrint({ title: focusData(r === "habits" ? "selfcare" : r).title.replace(/\s[^\w\s&]+$/u, ""), build: blank => focusPrintHtml(r, blank) }); return; }
+    showToast("This page doesn't print yet");
   }
 
   // ---------- Satisfaction wheel ----------
@@ -2363,7 +2574,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
 
     return `
       <section class="page">
-        ${pageIntro("NO GUILT, JUST A RESET", "Monthly reset ☾", "Come back every month, even after a messy one. Keep what worked and change what did not.", `<select class="select-control month-select" id="month-select" aria-label="Choose month">${MONTHS.map(month => `<option value="${month}" ${month === selectedMonth ? "selected" : ""}>${month} 2027</option>`).join("")}</select>`)}
+        ${pageIntro("NO GUILT, JUST A RESET", "Monthly reflection ☾", "Come back every month, even after a messy one. Keep what worked and change what did not.", `<select class="select-control month-select" id="month-select" aria-label="Choose month">${MONTHS.map(month => `<option value="${month}" ${month === selectedMonth ? "selected" : ""}>${month} 2027</option>`).join("")}</select>`)}
         <section class="reset-card">
           <div class="reset-head"><div><p class="section-kicker">${e(selectedMonth.toUpperCase())} 2027</p><h3 class="card-title">Your little reset</h3></div><span class="soft-chip">A reset, not a report card</span></div>
           <div class="reset-grid">${fields}</div>
@@ -2395,7 +2606,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
 
     return `
       <section class="page">
-        ${pageIntro("ZOOM OUT WITHOUT JUDGMENT", "Quarterly reset ✺", "Review the season, keep the useful lessons, and choose a smaller number of priorities for what comes next.")}
+        ${pageIntro("ZOOM OUT WITHOUT JUDGMENT", "Quarterly reflection ✺", "Review the season, keep the useful lessons, and choose a smaller number of priorities for what comes next.")}
         <div class="quarter-grid">${cards}</div>
         <div class="filter-row" style="margin-top:18px">${QUARTERS.map(q => `<button class="filter-button ${wq === q ? "active" : ""}" data-action="wheel-quarter" data-quarter="${q}" type="button">${q} wheel</button>`).join("")}</div>
         ${wheelSection(`${planYear()}-${wq}`, `${wq} ${planYear()}`)}
@@ -2425,7 +2636,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
 
     return `
       <section class="page">
-        ${pageIntro("HONOR THE WHOLE STORY", "Your 2027 review ❀", "Celebrate more than finished tasks. Notice the courage, boundaries, learning, and joy that shaped the year.")}
+        ${pageIntro("HONOR THE WHOLE STORY", "Your 2027 reflection ❀", "Celebrate more than finished tasks. Notice the courage, boundaries, learning, and joy that shaped the year.")}
         <div class="review-grid">
           <article class="review-card"><p class="metric-label">Goals completed</p><span class="review-number">${completedGoals}</span><p>Out of ${state.goals.length} tracked goals</p></article>
           <article class="review-card"><p class="metric-label">Savings recorded</p><span class="review-number">${e(money(savings))}</span><p>Across ${state.funds.length} funds</p></article>
@@ -2516,7 +2727,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     lastFocused?.focus?.();
   }
 
-  function goalModal(goal = null, presetCategory = "") {
+  function goalModal(goal = null, presetCategory = "", presetArea = "") {
     const editing = Boolean(goal);
     const hasSteps = editing && goalSteps(goal).length > 0;
     openModal({
@@ -2526,6 +2737,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       fields: [
         { name: "title", label: "Goal", value: goal?.title || "", full: true, placeholder: "What do you want to make true?" },
         { name: "category", label: "Life area or brand", type: "select", options: CATEGORIES, value: goal?.category || presetCategory || CATEGORIES[0] },
+        { name: "area", label: "Health area (only for Wellness goals)", type: "select", options: ["None", "Fitness", "Nutrition", "Self-Care"], value: goal?.area || presetArea || "None", required: false },
         { name: "deadline", label: "Target deadline", type: "date", value: goal?.deadline || `${planYear()}-12-31` },
         { name: "status", label: "Status", type: "select", options: GOAL_STATUSES.map(item => item[1]), value: statusLabel(editing ? goalStatus(goal) : "notstarted") },
         { name: "why", label: "Why it matters", type: "textarea", value: goal?.why || "", full: true, required: false, placeholder: "What will this create, protect, or change?" },
@@ -2541,6 +2753,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
           id: goal?.id || uid("goal"),
           title: values.title.trim(),
           category: values.category,
+          area: values.category === "Wellness" && values.area && values.area !== "None" ? values.area : "",
           deadline: values.deadline,
           why: values.why.trim(),
           measure: values.measure.trim(),
@@ -2959,7 +3172,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       navigate("goals");
       requestAnimationFrame(() => document.getElementById(`goal-${goalId}`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
     }
-    if (action === "add-goal") goalModal(null, actionButton.dataset.category || "");
+    if (action === "add-goal") goalModal(null, actionButton.dataset.category || "", actionButton.dataset.area || "");
     if (action === "edit-goal") goalModal(state.goals.find(goal => goal.id === actionButton.dataset.id));
     if (action === "toggle-goal") {
       const goal = state.goals.find(item => item.id === actionButton.dataset.id);
@@ -3017,9 +3230,17 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       render();
       return;
     }
+    if (action === "print-page") { printCurrentPage(); return; }
+    if (action === "print-goal") { const g = state.goals.find(x => x.id === actionButton.dataset.id); if (g) openPrint({ title: "this goal", build: blank => goalsPrintHtml([g], blank, g.title) }); return; }
+    if (action === "workout-toggle") { const done = toggleWorkoutDone(actionButton.dataset.date); if (done) burstAt(actionButton); render(); return; }
     if (action === "synced-info") {
       const ev = getCalendarEvents().find(x => x.id === actionButton.dataset.id);
-      if (ev) showToast(`${ev.title} · ${ev.time ? formatEventTime(ev.time) + (ev.endTime ? "–" + formatEventTime(ev.endTime) : "") : "All day"} · ${ev.calName}${ev.location ? " · " + ev.location : ""}`);
+      if (ev) syncedDetails(ev);
+      return;
+    }
+    if (action === "cal-flag") {
+      const cal = (state.calendars || []).find(c => c.id === actionButton.dataset.id);
+      if (cal) { const f = actionButton.dataset.flag; cal[f] = cal[f] === false; saveData(""); render(); }
       return;
     }
     if (action === "cal-toggle") {
@@ -3405,10 +3626,15 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
   document.getElementById("mobile-close").addEventListener("click", closeSidebar);
   sidebarOverlay.addEventListener("click", closeSidebar);
   document.getElementById("quick-add").addEventListener("click", () => goalModal());
-  document.getElementById("nav-brands-toggle")?.addEventListener("click", () => {
-    setBrandsNav(document.getElementById("nav-brands-sub").hidden);
+  initNav({ getFavs: () => state.settings.navFavs || [], setFavs: favs => { state.settings.navFavs = favs; saveData(favs.length ? "Favorites updated" : ""); } });
+  mountHealth({ render: () => render(), openModal, closeModal, showToast, onChange: () => scheduleSnapshot(), burstAt });
+  mountReflect({
+    getState: () => state, e, planYear, render: () => render(), saveData, openModal, closeModal,
+    quietSave: () => { writeCache(); scheduleSync(); },
+    getCalendarEvents, goalSteps, goalDone, listTools, pageIntro, formatEventTime,
+    wheelSection, wheelSvgFor: scores => wheelSvg(scores, { size: 300 })
   });
-  try { if (localStorage.getItem("mina-hq-brands-open") === "1") setBrandsNav(true, false); } catch (_) {}
+  mountPrint({ openModal, closeModal });
 
   backupFile.addEventListener("change", async () => {
     const file = backupFile.files?.[0];
@@ -3514,6 +3740,9 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     appOpen = true;
     if (!location.hash) history.replaceState(null, "", "#dashboard");
     currentRoute = validRoute(location.hash.slice(1)) ? location.hash.slice(1) : "dashboard";
+    renderFavs();
+    loadHealth().then(() => { if (appOpen && ["fitness", "nutrition", "today", "calendar", "dashboard"].includes(currentRoute)) render(); scheduleSnapshot(); });
+    migrateCalendars();
     render();
     setTimeout(() => pushNowSnapshot(true), 6000);
     const nextPage = new URLSearchParams(location.search).get("next");

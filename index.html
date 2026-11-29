@@ -14,8 +14,8 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <link rel="stylesheet" href="hq.css?v=11" />
-    <link rel="stylesheet" href="theme.css?v=11" />
+    <link rel="stylesheet" href="hq.css?v=12" />
+    <link rel="stylesheet" href="theme.css?v=12" />
   </head>
   <body class="sparkle-full">
     <a class="skip-link" href="#main-content">Skip to planner</a>
@@ -48,51 +48,64 @@
         </div>
 
         <nav class="nav-list" id="nav-list">
-          <button class="nav-item active" data-route="dashboard" type="button"><span>✦</span> Dashboard</button>
-          <button class="nav-item" data-route="today" type="button"><span>☀</span> Today</button>
-          <button class="nav-item" data-route="notebook" type="button"><span>✍︎</span> Notebook</button>
-          <button class="nav-item" data-route="calendar" type="button"><span>▦</span> Calendar</button>
+          <div class="nav-favs" id="nav-favs" hidden></div>
 
-          <p class="nav-label">2027 vision</p>
-          <button class="nav-item" data-route="vision" type="button"><span>♡</span> 2027 Vision</button>
-          <button class="nav-item" data-route="goals" type="button"><span>◎</span> Goals & Action Plans</button>
-          <button class="nav-item" data-route="ninety" type="button"><span>◐</span> 30·60·90 Plan</button>
-
-          <p class="nav-label">Brands</p>
-          <div class="nav-group" id="nav-brands">
-            <div class="nav-group-head">
-              <button class="nav-item acc-brands" data-route="brands" type="button"><span>✦</span> Brands</button>
-              <button class="nav-caret" id="nav-brands-toggle" type="button" aria-expanded="false" aria-controls="nav-brands-sub" aria-label="Show brand tabs">▸</button>
-            </div>
-            <div class="nav-sub" id="nav-brands-sub" hidden>
-              <button class="nav-item nav-subitem acc-mbm" data-route="business" type="button"><span>◆</span> Made by Mina</button>
-              <a class="nav-item nav-subitem acc-endo" href="endochat.html"><span>🎙</span> EndoChat</a>
-              <a class="nav-item nav-subitem acc-content" href="content.html"><span>✎</span> Content Studio</a>
-              <button class="nav-item nav-subitem" data-route="brands" data-brand="IB Unity" type="button"><span>◇</span> IB Unity</button>
-              <button class="nav-item nav-subitem" data-route="brands" data-brand="Master The Material" type="button"><span>◇</span> Master The Material</button>
-              <button class="nav-item nav-subitem" data-route="brands" data-brand="Mina Tutors Me" type="button"><span>◇</span> Mina Tutors Me</button>
-              <button class="nav-item nav-subitem" data-route="brands" data-brand="Bossy Fit By Mina" type="button"><span>◇</span> Bossy Fit By Mina</button>
-              <button class="nav-item nav-subitem" data-route="brands" data-brand="Moments of Mina" type="button"><span>◇</span> Moments of Mina</button>
+          <div class="nav-sec" data-sec="dash">
+            <div class="nav-group-head"><button class="nav-item" data-route="dashboard" type="button"><span>✦</span> Dashboard</button><button class="nav-caret" data-toggle="dash" type="button" aria-label="Show or hide Dashboard pages">▾</button></div>
+            <div class="nav-sub" data-sub="dash">
+              <button class="nav-item nav-subitem" data-route="today" type="button"><span>☀</span> Today <small class="nav-hint">Day &amp; Week</small></button>
+              <button class="nav-item nav-subitem" data-route="notebook" type="button"><span>✍︎</span> Notebook</button>
+              <button class="nav-item nav-subitem" data-route="calendar" type="button"><span>▦</span> Calendar</button>
             </div>
           </div>
 
-          <p class="nav-label">Build the life</p>
-          <button class="nav-item acc-money" data-route="money" type="button"><span>◈</span> Money</button>
-          <button class="nav-item" data-route="career" type="button"><span>✧</span> Career & Learning</button>
-          <button class="nav-item" data-route="home" type="button"><span>⌂</span> Home Projects</button>
-          <button class="nav-item" data-route="wellness" type="button"><span>☼</span> Wellness & Self-Care</button>
-          <button class="nav-item" data-route="relationships" type="button"><span>♥</span> Relationships</button>
-          <button class="nav-item" data-route="travel" type="button"><span>✈</span> Travel & Experiences</button>
+          <div class="nav-sec" data-sec="vision">
+            <div class="nav-group-head"><button class="nav-item" data-route="vision" type="button"><span>♡</span> 2027 Vision</button><button class="nav-caret" data-toggle="vision" type="button" aria-label="Show or hide 2027 Vision pages">▾</button></div>
+            <div class="nav-sub" data-sub="vision">
+              <button class="nav-item nav-subitem" data-route="goals" type="button"><span>◎</span> Goals &amp; Action Plans</button>
+              <button class="nav-item nav-subitem" data-route="ninety" type="button"><span>◐</span> 30·60·90 Plan</button>
+              <button class="nav-item nav-subitem" data-route="monthly" type="button"><span>☾</span> Monthly Reflection</button>
+              <button class="nav-item nav-subitem" data-route="quarterly" type="button"><span>✺</span> Quarterly Reflection</button>
+              <button class="nav-item nav-subitem" data-route="review" type="button"><span>❀</span> 2027 Reflection</button>
+            </div>
+          </div>
 
-          <p class="nav-label">Reflect & reset</p>
-          <button class="nav-item" data-route="habits" type="button"><span>✓</span> Habit Tracker</button>
-          <button class="nav-item" data-route="monthly" type="button"><span>☾</span> Monthly Reset</button>
-          <button class="nav-item" data-route="quarterly" type="button"><span>✺</span> Quarterly Reset</button>
-          <button class="nav-item" data-route="review" type="button"><span>❀</span> 2027 Review</button>
+          <div class="nav-sec" data-sec="build">
+            <div class="nav-group-head"><button class="nav-sec-label" data-toggle="build" type="button">Build The Life</button><button class="nav-caret" data-toggle="build" type="button" aria-label="Show or hide Build The Life pages">▾</button></div>
+            <div class="nav-sub" data-sub="build">
+              <button class="nav-item nav-subitem acc-money" data-route="money" type="button"><span>◈</span> Finances</button>
+              <div class="nav-sec nav-nested" data-sec="health">
+                <div class="nav-group-head"><button class="nav-item nav-subitem" data-route="wellness" type="button"><span>☼</span> Health and Wellness</button><button class="nav-caret" data-toggle="health" type="button" aria-label="Show or hide Health pages">▸</button></div>
+                <div class="nav-sub" data-sub="health">
+                  <button class="nav-item nav-subitem" data-route="fitness" type="button"><span>💪</span> Fitness</button>
+                  <button class="nav-item nav-subitem" data-route="nutrition" type="button"><span>🥗</span> Nutrition</button>
+                  <button class="nav-item nav-subitem" data-route="selfcare" type="button"><span>✓</span> Self-Care</button>
+                </div>
+              </div>
+              <div class="nav-sec nav-nested" data-sec="career">
+                <div class="nav-group-head"><button class="nav-item nav-subitem" data-route="career" type="button"><span>✧</span> Career &amp; Learning</button><button class="nav-caret" data-toggle="career" type="button" aria-label="Show or hide Career pages">▸</button></div>
+                <div class="nav-sub" data-sub="career">
+                  <a class="nav-item nav-subitem" href="https://panimre.github.io/ib-command-center/" target="_blank" rel="noopener"><span>↗</span> IB Command Center</a>
+                </div>
+              </div>
+              <button class="nav-item nav-subitem" data-route="home" type="button"><span>⌂</span> Home Projects</button>
+              <button class="nav-item nav-subitem" data-route="relationships" type="button"><span>♥</span> Relationships</button>
+              <button class="nav-item nav-subitem" data-route="travel" type="button"><span>✈</span> Travel &amp; Experiences</button>
+            </div>
+          </div>
 
-          <p class="nav-label">Work</p>
-          <a class="nav-item" href="https://panimre.github.io/ib-command-center/" target="_blank" rel="noopener"><span>↗</span> IB Command Center</a>
-          <button class="nav-item" data-route="settings" type="button"><span>⚙</span> Settings & Backup</button>
+          <div class="nav-sec" data-sec="brands">
+            <div class="nav-group-head"><button class="nav-item acc-brands" data-route="brands" data-brand="" type="button"><span>✦</span> Brands</button><button class="nav-caret" data-toggle="brands" type="button" aria-label="Show or hide brand pages">▾</button></div>
+            <div class="nav-sub" data-sub="brands">
+              <button class="nav-item nav-subitem acc-mbm" data-route="business" type="button"><span>◆</span> Made by Mina</button>
+              <a class="nav-item nav-subitem acc-endo" href="endochat.html"><span>🎙</span> EndoChat</a>
+              <button class="nav-item nav-subitem" data-route="brands" data-brand="Moments of Mina" type="button"><span>❀</span> Moments of Mina</button>
+              <button class="nav-item nav-subitem" data-route="curriculum" type="button"><span>✎</span> Curriculum Development</button>
+              <a class="nav-item nav-subitem acc-content" href="content.html"><span>✦</span> Content Studio <small class="nav-hint">All brands</small></a>
+            </div>
+          </div>
+
+          <button class="nav-item nav-settings" data-route="settings" type="button"><span>⚙</span> Settings &amp; Backup</button>
         </nav>
 
         <div class="sidebar-note">
@@ -139,6 +152,6 @@
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <input id="backup-file" type="file" accept="application/json,.json" hidden />
 
-    <script type="module" src="app.js?v=11"></script>
+    <script type="module" src="app.js?v=12"></script>
   </body>
 </html>

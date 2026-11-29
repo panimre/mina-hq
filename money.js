@@ -294,7 +294,7 @@ export function renderMoneyPage() {
     : renderWeek();
   return `
     <section class="page acc-money money-page">
-      ${ctx.pageIntro("MONEY WITH A PURPOSE", "Money ◈", "Your weekly plan, every bill, and your savings, all in one place.")}
+      ${ctx.pageIntro("MONEY WITH A PURPOSE", "Finances ◈", "Your weekly plan, every bill, and your savings, all in one place.")}
       <div class="money-tabs" role="tablist">${tabs.map(([k, l]) => `<button class="money-tab ${tab === k ? "on" : ""}" data-maction="tab" data-tab="${k}" type="button" role="tab" aria-selected="${tab === k}">${l}</button>`).join("")}</div>
       ${body}
     </section>`;

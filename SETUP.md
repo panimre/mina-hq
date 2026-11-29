@@ -243,6 +243,19 @@ iOS refreshes widgets about every 15–30 minutes. They show what HQ last shared
 
 ---
 
+# Build 13: studios inside HQ and more printing
+
+**Upload only.** Upload every file from the zip to GitHub as usual.
+
+- **EndoChat and Content Studio** now open inside Mina HQ (Sidebar → Brands). Their menus are tabs across the top.
+  - **⤢ Full screen** opens a studio on its own page.
+  - **↻** reloads a studio if it ever looks stuck.
+- **New printable pages:** Week (Today → Week → 🖨 Print), 30·60·90 Plan and 2027 Reflection.
+- **Fitness and Nutrition print:** choose "Just the weekly planner" or "Whole page." It prints the week you're viewing.
+- **Note for future builds:** `content.html` is now edited directly. Don't regenerate it from the old build script.
+
+---
+
 # Build 12: new sidebar, health planners, Plan and Reflect, printing
 
 **Upload only.** There's no SQL to run this time.

@@ -1,8 +1,15 @@
 // Mina HQ widgets for the Scriptable app (iPhone + iPad).
-// One script, three widgets. Long-press a widget → Edit Widget → set Parameter to:
-//   today   Top 3, to-dos, next events, action steps due   (default)
-//   week    the week at a glance, including synced calendars
-//   goals   goal progress + Made by Mina orders/blanks + content posts due
+// One script, many widgets. Long-press a widget → Edit Widget → set Parameter to:
+//   today     Top 3, to-dos, next events, action steps due, workout + meals   (default)
+//   top3      ONLY today's Top 3 and to-dos (finished ones hidden)
+//   week      the week at a glance, including synced calendars
+//   goals     goal progress + Made by Mina orders/blanks + content posts due
+//   fitness   this week's workouts, check marks and totals
+//   meals     today's meals + grocery list
+//   calendar  your next events from every calendar
+//   business  Made by Mina open orders and low/out blanks
+//   content   posts scheduled this week across your brands
+//   money     upcoming bills by name and due date (no amounts)
 // Works in Small, Medium, Large, Extra Large (iPad) and Lock Screen sizes.
 // First time: open Scriptable, tap this script once and sign in with your Mina HQ email and password.
 // Your login is kept in Apple's Keychain on this device.
@@ -345,6 +352,203 @@ function goalsWidget(w, snap, family) {
   w.addSpacer();
 }
 
+
+// ---------- More widgets ----------
+function lockLine(w, title, line1, line2) {
+  txt(w, title, 10, { bold: true });
+  if (line1) txt(w, line1, 13, { semibold: true });
+  if (line2) txt(w, line2, 11);
+}
+function lockNum(w, n, label) { const st = w.addStack(); st.layoutVertically(); txt(st, String(n), 24, { bold: true }); txt(st, label, 11, { bold: true }); }
+function counts(s, small, med, big) { return s.small ? small : s.big ? big : med; }
+
+function top3Widget(w, snap, family) {
+  const s = sizes(family);
+  const today = keyOf(new Date());
+  const d = (snap.days || {})[today] || { top3: [], todos: [] };
+  const pris = d.top3.map((p, i) => ({ ...p, n: i + 1 })).filter(p => !p.done);
+  const todos = d.todos.filter(t => !t.done);
+  const left = pris.length + todos.length;
+  w.url = SITE + "#today";
+  if (family === "accessoryInline") { txt(w, left ? `${left} left today` : "All done ✨", 12); return; }
+  if (family === "accessoryCircular") { lockNum(w, left, "left"); return; }
+  if (family === "accessoryRectangular") { lockLine(w, "TODAY", pris[0]?.t || todos[0]?.t || "All done ✨", left > 1 ? `+ ${left - 1} more` : ""); return; }
+  const date = new Date();
+  header(w, "TODAY", `${WD[date.getDay()]} ${date.getDate()}`);
+  if (!left) {
+    w.addSpacer();
+    txt(w, "All done ✨", 20, { bold: true, color: C.blush });
+    txt(w, (d.top3.length || d.todos.length) ? "Everything's checked off." : "No Top 3 or to-dos set for today.", 12, { color: C.soft, lines: 2 });
+    w.addSpacer();
+    return;
+  }
+  const max = counts(s, 4, 4, 9);
+  let shown = 0;
+  if (pris.length) {
+    if (!s.small) txt(w, "TOP 3", 9, { bold: true, color: C.soft });
+    pris.forEach(p => { if (shown < max) { bullet(w, p.t, { mark: String(p.n), markColor: C.blush, size: 13, lines: s.small ? 2 : 1 }); shown++; } });
+  }
+  if (todos.length && shown < max) {
+    w.addSpacer(4);
+    if (!s.small) txt(w, "TO-DO", 9, { bold: true, color: C.soft });
+    todos.forEach(t => { if (shown < max) { bullet(w, t.t, { mark: "☐", markColor: C.gold, size: 13 }); shown++; } });
+  }
+  if (left > shown) txt(w, `+ ${left - shown} more`, 10, { color: C.soft });
+  w.addSpacer();
+}
+
+function fitnessWidget(w, snap, family) {
+  const s = sizes(family);
+  const f = snap.fitnessWeek || { days: [], goal: {}, done: 0, mins: 0 };
+  const today = keyOf(new Date());
+  const t = f.days.find(x => x.d === today);
+  w.url = SITE + "#fitness";
+  if (family === "accessoryInline") { txt(w, t && t.t ? `💪 ${t.t}` : `${f.done}/${f.goal.workouts || "–"} workouts`, 12); return; }
+  if (family === "accessoryCircular") { lockNum(w, `${f.done}/${f.goal.workouts || 0}`, "workouts"); return; }
+  if (family === "accessoryRectangular") { lockLine(w, "FITNESS", t && t.t ? `${t.done ? "✓ " : ""}${t.t}` : "No workout today", `${f.done}/${f.goal.workouts || "–"} done · ${f.mins} min`); return; }
+  header(w, "FITNESS", `${f.done}/${f.goal.workouts || "–"} this week`);
+  txt(w, t && t.t ? (t.rest ? "Rest day 😌" : `${t.done ? "✓ " : ""}${t.t}`) : "No workout planned today", s.small ? 15 : 14, { bold: true, color: t && t.done ? C.soft : C.ink, lines: 2 });
+  w.addSpacer(6);
+  if (!s.small) {
+    const strip = w.addStack(); strip.spacing = 4;
+    f.days.forEach(x => {
+      const col = strip.addStack(); col.layoutVertically(); col.centerAlignContent();
+      col.backgroundColor = x.d === today ? C.chip : C.track; col.cornerRadius = 10; col.setPadding(4, 4, 4, 4);
+      txt(col, WD1[dateOf(x.d).getDay()], 9, { bold: true, color: x.d === today ? C.onChip : C.soft });
+      txt(col, x.rest ? "😌" : x.done ? "✓" : x.t ? "•" : " ", 12, { bold: true, color: x.d === today ? C.onChip : C.gold });
+    });
+    w.addSpacer(6);
+  }
+  const barW = s.small ? 120 : s.big ? 280 : 200;
+  txt(w, `${f.mins} / ${f.goal.minutes || "–"} min`, 11, { color: C.soft });
+  w.addImage(bar(f.goal.minutes ? Math.round(f.mins / f.goal.minutes * 100) : 0, barW, 7));
+  if (s.big) {
+    w.addSpacer(8);
+    f.days.filter(x => x.d >= today && x.t).slice(0, 5).forEach(x => bullet(w, `${WD[dateOf(x.d).getDay()]} · ${x.t}`, { mark: x.done ? "✓" : "○", markColor: C.gold, size: 12 }));
+  }
+  w.addSpacer();
+}
+
+function mealsWidget(w, snap, family) {
+  const s = sizes(family);
+  const today = keyOf(new Date());
+  const d = (snap.days || {})[today] || {};
+  const meals = d.meals || [];
+  const g = snap.grocery || { left: 0, items: [] };
+  w.url = SITE + "#nutrition";
+  if (family === "accessoryInline") { txt(w, meals[0] ? `🥗 ${meals.find(m => m.slot === "Dinner")?.t || meals[0].t}` : `${g.left} groceries`, 12); return; }
+  if (family === "accessoryCircular") { lockNum(w, g.left, "to buy"); return; }
+  if (family === "accessoryRectangular") { lockLine(w, "MEALS", meals.find(m => m.slot === "Dinner") ? `Dinner: ${meals.find(m => m.slot === "Dinner").t}` : meals[0] ? `${meals[0].slot}: ${meals[0].t}` : "No meals planned", `${g.left} on grocery list`); return; }
+  header(w, "TODAY'S MEALS", g.left ? `🛒 ${g.left}` : "");
+  if (meals.length) meals.slice(0, s.small ? 3 : 4).forEach(m => {
+    const row = w.addStack(); row.spacing = 6;
+    txt(row, m.slot.slice(0, s.small ? 1 : 9), 10, { bold: true, color: C.accent });
+    txt(row, m.t, 13, { lines: 1 });
+  });
+  else txt(w, "No meals planned for today.", 13, { color: C.soft, lines: 2 });
+  if (s.big && g.items.length) {
+    w.addSpacer(8);
+    txt(w, "GROCERY LIST", 9, { bold: true, color: C.soft });
+    g.items.slice(0, 6).forEach(i => bullet(w, i, { mark: "☐", markColor: C.gold, size: 12 }));
+  }
+  w.addSpacer();
+}
+
+function calendarWidget(w, snap, family) {
+  const s = sizes(family);
+  const today = keyOf(new Date());
+  const nowHM = `${pad(new Date().getHours())}:${pad(new Date().getMinutes())}`;
+  const list = [];
+  for (let i = 0; i < 14; i++) {
+    const k = addDays(today, i); const d = (snap.days || {})[k]; if (!d) continue;
+    d.events.forEach(e => { if (i === 0 && e.time && (e.end || e.time) < nowHM) return; list.push({ ...e, k }); });
+  }
+  w.url = SITE + "#calendar";
+  const next = list[0];
+  const lbl = e => `${k2d(e.k, today)}${e.time ? " " + time12(e.time) : ""}`;
+  if (family === "accessoryInline") { txt(w, next ? `${lbl(next)} ${next.t}` : "No upcoming events", 12); return; }
+  if (family === "accessoryCircular") { lockNum(w, list.filter(e => e.k === today).length, "today"); return; }
+  if (family === "accessoryRectangular") { lockLine(w, "NEXT UP", next ? next.t : "Nothing coming up", next ? lbl(next) : ""); return; }
+  header(w, "CALENDAR", `${list.filter(e => e.k === today).length} today`);
+  if (!list.length) { txt(w, "Nothing coming up. Enjoy the space.", 13, { color: C.soft, lines: 2 }); w.addSpacer(); return; }
+  list.slice(0, counts(s, 3, 3, 8)).forEach(e => {
+    const row = w.addStack(); row.spacing = 6; row.centerAlignContent();
+    txt(row, "●", 10, { color: e.color ? new Color(e.color) : C.blush });
+    const col = row.addStack(); col.layoutVertically();
+    txt(col, e.t, 13, { semibold: true, lines: 1 });
+    txt(col, `${lbl(e)}${e.cal && !s.small ? " · " + e.cal : ""}`, 10, { color: C.soft });
+    w.addSpacer(3);
+  });
+  w.addSpacer();
+}
+
+function businessWidget(w, snap, family) {
+  const s = sizes(family);
+  const b = snap.business;
+  const today = keyOf(new Date());
+  w.url = SITE + "#business";
+  if (!b) { txt(w, "Made by Mina", 13, { bold: true, color: C.accent }); txt(w, "Open HQ once to load your orders.", 11, { color: C.soft, lines: 3 }); return; }
+  if (family === "accessoryInline") { txt(w, `${b.open} orders${b.low ? ` · ${b.low} low` : ""}`, 12); return; }
+  if (family === "accessoryCircular") { lockNum(w, b.open, "orders"); return; }
+  if (family === "accessoryRectangular") { lockLine(w, "MADE BY MINA", `${b.open} open order${b.open === 1 ? "" : "s"}`, `${b.overdue ? b.overdue + " overdue · " : ""}${b.low} blanks low`); return; }
+  header(w, "MADE BY MINA", b.overdue ? `${b.overdue} overdue` : "");
+  const top = w.addStack(); top.spacing = 14;
+  const a = top.addStack(); a.layoutVertically(); txt(a, String(b.open), 22, { bold: true, color: C.blush }); txt(a, "open orders", 10, { color: C.soft });
+  const c = top.addStack(); c.layoutVertically(); txt(c, String(b.low), 22, { bold: true, color: b.low ? C.late : C.gold }); txt(c, "blanks low/out", 10, { color: C.soft });
+  if (!s.small) {
+    w.addSpacer(6);
+    (b.orders || []).slice(0, s.big ? 4 : 2).forEach(o => bullet(w, `${o.t}${o.client ? " · " + o.client : ""}${o.due ? " · " + (o.due < today ? "overdue" : k2d(o.due, today) === "Today" ? "today" : dateOf(o.due).toLocaleDateString("en-US", { month: "short", day: "numeric" })) : ""}`, { mark: "🧾", size: 12, color: o.due && o.due < today ? C.late : C.ink }));
+    if (s.big && (b.low || 0)) {
+      w.addSpacer(6); txt(w, "RUNNING LOW", 9, { bold: true, color: C.soft });
+      (b.lowItems || []).slice(0, 3).forEach(x => bullet(w, `${x.t}: ${x.n}`, { mark: x.out ? "✕" : "!", markColor: C.late, size: 12 }));
+    }
+  }
+  w.addSpacer();
+}
+
+function contentWidget(w, snap, family) {
+  const s = sizes(family);
+  const today = keyOf(new Date());
+  const dow = (dateOf(today).getDay() + 6) % 7;
+  const start = addDays(today, -dow);
+  const posts = [];
+  for (let i = 0; i < 7; i++) { const k = addDays(start, i); ((snap.days || {})[k]?.posts || []).forEach(p => posts.push({ ...p, k })); }
+  const left = posts.filter(p => p.status !== "Posted");
+  const todayLeft = left.filter(p => p.k === today);
+  w.url = SITE.replace(/\/$/, "") + "/content.html";
+  if (family === "accessoryInline") { txt(w, todayLeft.length ? `✎ ${todayLeft.length} to post today` : `${left.length} posts left this week`, 12); return; }
+  if (family === "accessoryCircular") { lockNum(w, todayLeft.length, "to post"); return; }
+  if (family === "accessoryRectangular") { lockLine(w, "CONTENT", todayLeft[0] ? todayLeft[0].t : left[0] ? `${left[0].k < today ? "Late" : k2d(left[0].k, today)}: ${left[0].t}` : "All posted ✨", `${posts.length - left.length}/${posts.length} posted this week`); return; }
+  header(w, "CONTENT", `${posts.length - left.length}/${posts.length} posted`);
+  if (!left.length) { txt(w, posts.length ? "Everything's posted this week ✨" : "No posts scheduled this week.", 13, { color: C.soft, lines: 2 }); w.addSpacer(); return; }
+  left.filter(p => p.k >= today).concat(left.filter(p => p.k < today)).slice(0, counts(s, 3, 3, 8)).forEach(p => {
+    const row = w.addStack(); row.spacing = 6;
+    txt(row, p.k < today ? "Late" : k2d(p.k, today), 10, { bold: true, color: p.k < today ? C.late : C.accent });
+    txt(row, `${p.t}${!s.small && p.brand ? " · " + p.brand : ""}`, 12, { lines: 1 });
+  });
+  w.addSpacer();
+}
+
+function moneyWidget(w, snap, family) {
+  const s = sizes(family);
+  const today = keyOf(new Date());
+  const bills = [];
+  for (let i = 0; i < 14; i++) { const k = addDays(today, i); ((snap.days || {})[k]?.bills || []).forEach(b => { if (!b.done) bills.push({ ...b, k }); }); }
+  w.url = SITE + "#money";
+  const lbl = k => k === today ? "Today" : k === addDays(today, 1) ? "Tomorrow" : dateOf(k).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  if (family === "accessoryInline") { txt(w, bills[0] ? `◈ ${bills[0].t} · ${lbl(bills[0].k)}` : "No bills in the next 2 weeks", 12); return; }
+  if (family === "accessoryCircular") { lockNum(w, bills.filter(b => b.k <= addDays(today, 6)).length, "bills"); return; }
+  if (family === "accessoryRectangular") { lockLine(w, "BILLS", bills[0] ? bills[0].t : "Nothing due soon", bills[0] ? lbl(bills[0].k) : ""); return; }
+  header(w, "BILLS", "next 2 weeks");
+  if (!bills.length) { txt(w, "Nothing due in the next two weeks ✨", 13, { color: C.soft, lines: 2 }); w.addSpacer(); return; }
+  bills.slice(0, counts(s, 3, 4, 9)).forEach(b => {
+    const row = w.addStack(); row.spacing = 6;
+    txt(row, lbl(b.k).replace(/, \w+ \d+$/, ""), 10, { bold: true, color: b.k === today ? C.late : C.accent });
+    txt(row, b.t, 13, { lines: 1 });
+  });
+  w.addSpacer();
+}
+
 // ---------- Run ----------
 async function build(kind, family) {
   SCALE = { small: 1.4, medium: 1.3, large: 1.35, extraLarge: 1.4, accessoryRectangular: 1.15, accessoryInline: 1, accessoryCircular: 1.2 }[family] || 1.3;
@@ -363,9 +567,8 @@ async function build(kind, family) {
     w.url = SITE;
     return w;
   }
-  if (kind === "week") weekWidget(w, snap, family);
-  else if (kind === "goals") goalsWidget(w, snap, family);
-  else todayWidget(w, snap, family);
+  const fn = { week: weekWidget, goals: goalsWidget, top3: top3Widget, fitness: fitnessWidget, meals: mealsWidget, calendar: calendarWidget, business: businessWidget, content: contentWidget, money: moneyWidget }[kind] || todayWidget;
+  fn(w, snap, family);
   if (!lock && snap.at) {
     const ageH = (Date.now() - Date.parse(snap.at)) / 36e5;
     if (ageH > 24) txt(w, `Last synced ${Math.round(ageH / 24)}d ago · open HQ to refresh`, 9, { color: C.soft });
@@ -382,13 +585,14 @@ if (config.runsInWidget) {
   const pick = new Alert();
   pick.title = "Mina HQ widgets";
   pick.message = "Preview a widget (signs you in the first time).";
-  ["Today", "This week", "Goals & business"].forEach(x => pick.addAction(x));
+  const KINDS = [["today", "Today"], ["top3", "Top 3 + to-dos"], ["week", "This week"], ["goals", "Goals & business"], ["fitness", "Fitness"], ["meals", "Meals"], ["calendar", "Calendar"], ["business", "Made by Mina"], ["content", "Content"], ["money", "Bills"]];
+  KINDS.forEach(x => pick.addAction(x[1]));
   pick.addDestructiveAction("Sign out of this device");
   pick.addCancelAction("Done");
   const i = await pick.presentSheet();
-  if (i === 3) { if (Keychain.contains(KC_LOGIN)) Keychain.remove(KC_LOGIN); if (Keychain.contains(KC_TOKEN)) Keychain.remove(KC_TOKEN); }
+  if (i === KINDS.length) { if (Keychain.contains(KC_LOGIN)) Keychain.remove(KC_LOGIN); if (Keychain.contains(KC_TOKEN)) Keychain.remove(KC_TOKEN); }
   else if (i >= 0) {
-    const k = ["today", "week", "goals"][i];
+    const k = KINDS[i][0];
     const size = new Alert(); size.title = "Size"; ["Small", "Medium", "Large"].forEach(x => size.addAction(x)); size.addCancelAction("Cancel");
     const s = await size.presentSheet();
     if (s >= 0) {

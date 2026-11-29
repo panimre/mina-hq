@@ -3,7 +3,7 @@ import { WHEEL_AREAS, wheelSvg, wheelAverage } from "./wheel.js";
 import { initNav, renderFavs, openFor, setBadges } from "./nav.js";
 import { mountReflect, renderReflectPage, reflectPrintParts, reflectPrintHtml, stepMonthKey } from "./reflect.js";
 import { mountPrint, openPrint } from "./print.js";
-import { loadHealth, mountHealth, renderFitness, renderNutrition, workoutOn, mealsOn, workoutLabel, toggleWorkoutDone, healthWeekData, HEALTH_SLOTS, fmtWorkoutTime } from "./health.js";
+import { loadHealth, mountHealth, renderFitness, renderNutrition, workoutOn, mealsOn, workoutLabel, toggleWorkoutDone, healthWeekData, healthWeekStart, HEALTH_SLOTS, fmtWorkoutTime } from "./health.js";
 import { initSync, refreshCalendars, refreshOne, syncedOccurrences, calendarStatus, forgetCalendar, CAL_COLORS, normalizeUrl } from "./sync.js";
 import { pushSupported, isStandalone, registerSW, deviceStatus, enablePush, disablePush, sendTest, NOTIFY_DEFAULTS } from "./notify.js";
 import { configured, sb, currentUser, signIn, signOut, sendReset, setPassword, loadDoc, saveDoc } from "./db.js";
@@ -11,7 +11,7 @@ import { mountSections, sectionRoutes, dashboardSectionsCard } from "./sections.
 import { loadMoney, linkedSaved, isLinkedFund, moneyOnDate } from "./money.js";
 import { initInk, inkBlock, mountInk, deleteInkPage } from "./ink.js";
 import { loadContent, contentPosts, markContentPosted, onContentChange } from "./content-data.js";
-import { mountMbm, loadMbm, renderMbmPage, ordersDueOn, mbmSummary as mbmSummaryApp } from "./mbm.js";
+import { mountMbm, loadMbm, renderMbmPage, ordersDueOn, mbmSummary as mbmSummaryApp, mbmDetail } from "./mbm.js";
 import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } from "./notebooks.js";
 
 
@@ -828,7 +828,9 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       settings: renderSettings,
       ...sectionRoutes
     };
+    if (EMBED_ROUTES[currentRoute]) { showEmbed(currentRoute); } else hideEmbed();
     let html = (routes[currentRoute] || renderDashboard)();
+    if (EMBED_ROUTES[currentRoute]) html = embedHeader(currentRoute);
     if (COVER_ROUTES.includes(currentRoute)) { const cover = coverHtml(currentRoute); html = html.replace(/<section class="page[^"]*">/, m => m + cover); }
     if (currentRoute === "money") html = html.replace(/<section class="page[^"]*">/, m => m + `<div class="print-float"><button class="btn btn-secondary btn-small" data-action="print-page" type="button">🖨 Print</button></div>`);
     app.innerHTML = html;
@@ -971,17 +973,15 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
   }
 
   function renderVision() {
-    const cards = CATEGORIES.filter(category => state.vision[category]).map(category => {
-      const item = state.vision[category];
-      return `
-        <article class="vision-card">
-          <div class="vision-icon">${e(item.icon)}</div>
-          <p class="goal-category">${e(category)}</p>
+    const list = visionCards();
+    const cards = list.map((item, index) => `
+        <article class="vision-card editable">
+          <div class="vision-card-top"><div class="vision-icon">${e(item.icon || "✦")}</div>${listTools("visioncards:all", item, index, list.length)}</div>
+          <p class="goal-category">${e(item.area || "Intention")}</p>
           <h3>${e(item.title)}</h3>
-          <p>${e(item.intention)}</p>
-          <button class="btn btn-secondary btn-small" data-action="edit-vision" data-category="${e(category)}" type="button">Edit intention</button>
-        </article>`;
-    }).join("");
+          ${item.intention ? `<p>${e(item.intention)}</p>` : ""}
+          <button class="btn btn-secondary btn-small" data-action="li-edit" data-list="visioncards:all" data-id="${e(item.id)}" type="button">Edit intention</button>
+        </article>`).join("") + `<button class="vision-card focus-add" data-action="li-add" data-list="visioncards:all" type="button">＋ Add intention</button>`;
 
     return `
       <section class="page">
@@ -1232,7 +1232,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
 
     return `
       <section class="page">
-        ${pageIntro("FOCUS THE NEXT SEASON", "Your 30·60·90 plan ◐", "Turn the year into one focused 90-day cycle with clear phases, weekly action, and visible proof of progress.", `<button class="btn btn-primary" data-action="edit-sprint-cycle" type="button">Edit cycle</button>`)}
+        ${pageIntro("FOCUS THE NEXT SEASON", "Your 30·60·90 plan ◐", "Turn the year into one focused 90-day cycle with clear phases, weekly action, and visible proof of progress.", `<div class="inline-actions"><button class="btn btn-secondary" data-action="print-page" type="button">🖨 Print</button><button class="btn btn-primary" data-action="edit-sprint-cycle" type="button">Edit cycle</button></div>`)}
 
         <section class="sprint-hero">
           <div class="sprint-hero-copy">
@@ -1392,7 +1392,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     const week = todayMode === "week";
     return `
       <section class="page">
-        ${pageIntro(week ? "ONE WEEK AT A TIME" : "ONE DAY AT A TIME", week ? "This week ☀" : "Today ☀", week ? "Your weekly priorities, to-dos and review, with every day of the week laid out." : "Your priorities and to-dos, with everything else in Mina HQ that lands on this day.", `<div class="inline-actions">${toggle}<button class="btn btn-primary" data-action="add-event-on-date" data-date="${e(dayKey || toDateKey(new Date()))}" type="button">＋ Add event</button></div>`)}
+        ${pageIntro(week ? "ONE WEEK AT A TIME" : "ONE DAY AT A TIME", week ? "This week ☀" : "Today ☀", week ? "Your weekly priorities, to-dos and review, with every day of the week laid out." : "Your priorities and to-dos, with everything else in Mina HQ that lands on this day.", `<div class="inline-actions">${toggle}${week ? `<button class="btn btn-secondary" data-action="print-page" type="button">🖨 Print</button>` : ""}<button class="btn btn-primary" data-action="add-event-on-date" data-date="${e(dayKey || toDateKey(new Date()))}" type="button">＋ Add event</button></div>`)}
         ${week ? renderWeekBody("today") : renderDayBody("today")}
       </section>`;
   }
@@ -1420,7 +1420,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     const s = mbmSummaryApp ? (() => { try { return mbmSummaryApp(); } catch (_) { return null; } })() : null;
     const ordersToday = (ordersDueOn(todayKey) || []).filter(o => o.status !== "Done" && o.status !== "Shipped").length;
     const posts = (contentPosts() || []).filter(p => p.date === todayKey && p.status !== "Posted").length;
-    return { today, calendar: events, goals: overdue, money: bills, business: ordersToday + (s?.overdue || 0), "href:content.html": posts };
+    return { today, calendar: events, goals: overdue, money: bills, business: ordersToday + (s?.overdue || 0), content: posts };
   }
   function calOpt(calId, opt) { const cal = (state.calendars || []).find(c => c.id === calId); return cal ? cal[opt] : undefined; }
   function collectDay(key, todayKey = toDateKey(new Date()), forWeek = false) {
@@ -1907,12 +1907,47 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     if (!Array.isArray(state.focusPages[key].cards)) state.focusPages[key].cards = focusData(key).cards.map(card => ({ ...card }));
     return state.focusPages[key];
   }
+  // 2027 Vision intention cards (editable list; starts from the 7 life-area intentions).
+  function visionCards() {
+    if (!Array.isArray(state.visionCards)) {
+      return CATEGORIES.filter(c => state.vision[c]).map(c => ({ id: `vc-${c.toLowerCase().replace(/[^a-z]+/g, "-")}`, area: c, icon: state.vision[c].icon, title: state.vision[c].title, intention: state.vision[c].intention }));
+    }
+    return state.visionCards;
+  }
+  function visionCardsRecord() { if (!Array.isArray(state.visionCards)) state.visionCards = visionCards().map(x => ({ ...x })); return state.visionCards; }
+  function visionCardModal(item = null) {
+    const areas = ["None", ...LIFE_CATEGORIES, ...BRANDS.filter(b => !HIDDEN_BRANDS.includes(b))];
+    openModal({
+      title: item ? "Edit intention" : "New intention",
+      kicker: "2027 VISION",
+      submitLabel: item ? "Save" : "Add intention",
+      fields: [
+        { name: "title", label: "Intention title", value: item?.title || "", full: true, placeholder: "Lead at the next level" },
+        { name: "intention", label: "What it means to you (optional)", type: "textarea", value: item?.intention || "", full: true, required: false },
+        { name: "area", label: "Life area or brand", type: "select", options: areas, value: item?.area || "None", required: false },
+        { name: "icon", label: "Icon (an emoji or symbol)", value: item?.icon || "✦", required: false, placeholder: "✦" }
+      ],
+      onSubmit: values => {
+        const title = (values.title || "").trim(); if (!title) return;
+        const list = visionCardsRecord();
+        const area = values.area && values.area !== "None" ? values.area : "";
+        const icon = (values.icon || "").trim().slice(0, 4) || categoryMeta[area]?.icon || "✦";
+        const rec = { id: item?.id || uid("vc"), area, icon, title, intention: (values.intention || "").trim() };
+        if (item) { const i = list.findIndex(x => x.id === item.id); if (i >= 0) list[i] = rec; } else list.push(rec);
+        if (area && state.vision[area]) state.vision[area] = { ...state.vision[area], title: rec.title, intention: rec.intention, icon: rec.icon };
+        saveData(item ? "Intention saved" : "Intention added ✨");
+        closeModal(); render();
+      }
+    });
+  }
+
   function editableList(path) {
     const [kind, key] = String(path).split(":");
     if (kind === "focus") return focusRecord(key).cards;
     if (kind === "milestones") { if (!Array.isArray(state.milestones[key])) state.milestones[key] = []; return state.milestones[key]; }
     if (kind === "quarters") { if (!Array.isArray(state.quarters[key])) state.quarters[key] = []; return state.quarters[key]; }
     if (kind === "vision") { if (!Array.isArray(state.visionBoard)) state.visionBoard = []; return state.visionBoard; }
+    if (kind === "visioncards") return visionCardsRecord();
     return [];
   }
   function listTools(path, item, index, length) {
@@ -2305,7 +2340,9 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       v: 1, at: now.toISOString(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
       days, overdue: overdueSteps.slice(0, 12),
       week: { start: weekStart, top3: wk.top3.map((t, j) => t ? { t, done: Boolean(wk.top3done[j]) } : null).filter(Boolean), todosOpen: wk.todos.filter(t => !t.done).length, todosDone: wk.todos.filter(t => t.done).length },
-      goals, business: mbm,
+      goals, business: mbm ? (() => { const d = mbmDetail() || {}; return { ...mbm, orders: d.orders || [], lowItems: d.low || [] }; })() : null,
+      fitnessWeek: (() => { const wk = healthWeekData(weekStart); const done = wk.workouts.filter(x => x.w && x.w.done && x.w.type !== "Rest day"); return { goal: wk.goal, done: done.length, mins: done.reduce((s, x) => s + (Number(x.w.mins) || 0), 0), days: wk.workouts.map(x => ({ d: x.key, t: x.w ? workoutLabel(x.w) : "", done: Boolean(x.w?.done), rest: x.w?.type === "Rest day" })) }; })(),
+      grocery: (() => { const g = healthWeekData(weekStart).grocery; return { left: g.filter(i => !i.done).length, total: g.length, items: g.filter(i => !i.done).slice(0, 8).map(i => i.t) }; })(),
       notify: plan.filter(p => new Date(p.at) > new Date(now.getTime() - 60000)).sort((x, y) => x.at.localeCompare(y.at)).slice(0, 300)
     };
   }
@@ -2323,6 +2360,56 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       lastSnapSig = sig;
     } catch (error) { console.warn("Snapshot not saved", error); }
   }
+
+  // ---------- EndoChat + Content Studio inside HQ ----------
+  const EMBED_ROUTES = {
+    endochat: { title: "EndoChat Studio", icon: "🎙", src: "endochat.html", acc: "acc-endo" },
+    content: { title: "Content Studio", icon: "✦", src: "content.html", acc: "acc-content" }
+  };
+  const embedFrames = {};
+  let embedHash = {};
+  function embedHeader(route) {
+    const cfg = EMBED_ROUTES[route];
+    const full = cfg.src + (route === "endochat" && embedHash.endochat ? embedHash.endochat : "");
+    return `<div class="embed-bar ${cfg.acc}"><div class="embed-title"><span>${cfg.icon}</span><b>${e(cfg.title)}</b></div><div class="inline-actions"><button class="btn btn-soft btn-small" data-action="embed-reload" data-route="${route}" type="button" title="Reload">↻</button><a class="btn btn-secondary btn-small" href="${e(full)}" title="Open on its own page">⤢ Full screen</a></div></div>`;
+  }
+  function showEmbed(route) {
+    const host = document.getElementById("embed-host");
+    if (!host) return;
+    document.body.classList.add("embed-open");
+    host.hidden = false;
+    Object.entries(embedFrames).forEach(([k, f]) => { f.hidden = k !== route; });
+    if (!embedFrames[route]) {
+      const f = document.createElement("iframe");
+      f.className = "embed-frame";
+      f.title = EMBED_ROUTES[route].title;
+      f.src = `${EMBED_ROUTES[route].src}?embed=1${route === "endochat" && embedHash.endochat ? embedHash.endochat : ""}`;
+      f.setAttribute("allow", "clipboard-write; microphone");
+      host.appendChild(f);
+      embedFrames[route] = f;
+    } else if (route === "endochat" && embedHash.pending) {
+      try { embedFrames.endochat.contentWindow.location.hash = embedHash.pending; } catch (_) {}
+    }
+    embedHash.pending = "";
+  }
+  function hideEmbed() {
+    const host = document.getElementById("embed-host");
+    if (!host || host.hidden) return;
+    host.hidden = true;
+    document.body.classList.remove("embed-open");
+    // Refresh HQ's copy of content posts after editing in the studios.
+    try { loadContent(true); } catch (_) {}
+  }
+  window.addEventListener("message", event => {
+    if (event.origin !== location.origin || !event.data || event.data.hq !== "open") return;
+    const target = String(event.data.target || "");
+    if (target.startsWith("endochat.html")) {
+      const hash = target.includes("#") ? target.slice(target.indexOf("#")) : "";
+      embedHash.endochat = hash; embedHash.pending = hash;
+      navigate("endochat");
+    } else if (target.startsWith("content.html")) navigate("content");
+    else navigate("dashboard");
+  });
 
   // ---------- Images (vision board, dashboard banner, page covers) ----------
   const IMG_BUCKET = "hq-images";
@@ -2466,11 +2553,11 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     return parts.join("");
   }
   function fitnessPrint(blank) {
-    const wk = healthWeekData(mondayOf(toDateKey(new Date())));
+    const wk = healthWeekData(healthWeekStart());
     return `<h2 class="pr-sub">Workout plan · week of ${e(longDate(wk.days[0]))}</h2><table class="pr-table"><thead><tr><th>Day</th><th>Workout</th><th>Exercises</th><th>Min</th><th>Done</th></tr></thead><tbody>${wk.workouts.map(({ key, w }) => `<tr><td><b>${e(shortDay(key))} ${parseDateKey(key).getDate()}</b></td><td>${blank || !w ? "" : e(w.type || "")}${!blank && w?.time ? `<br /><small>${e(fmtWorkoutTime(w.time))}</small>` : ""}</td><td>${blank || !w ? "" : (w.exercises || []).map(x => `${e(x.name)}${x.sets ? ` ${e(x.sets)}×${e(x.reps)}` : ""}${x.weight ? ` @ ${e(x.weight)}` : ""}`).join("<br />")}${!blank && w?.notes ? `<br /><small>${e(w.notes)}</small>` : ""}</td><td>${blank || !w ? "" : e(w.mins || "")}</td><td>${PR_BOX(!blank && w?.done)}</td></tr>`).join("")}</tbody></table><p class="pr-lead">Weekly goal: ${blank ? "____ workouts · ____ minutes" : `${e(wk.goal.workouts)} workouts · ${e(wk.goal.minutes)} minutes`}</p>`;
   }
   function nutritionPrint(blank) {
-    const wk = healthWeekData(mondayOf(toDateKey(new Date())));
+    const wk = healthWeekData(healthWeekStart());
     return `<h2 class="pr-sub">Meal plan · week of ${e(longDate(wk.days[0]))}</h2><table class="pr-table"><thead><tr><th>Day</th>${HEALTH_SLOTS.map(([, l]) => `<th>${l}</th>`).join("")}</tr></thead><tbody>${wk.meals.map(({ key, m }) => `<tr><td><b>${e(shortDay(key))} ${parseDateKey(key).getDate()}</b>${!blank && m?.prep ? "<br /><small>🍱 prep</small>" : ""}</td>${HEALTH_SLOTS.map(([s]) => `<td>${blank || !m ? "" : e(m[s] || "")}</td>`).join("")}</tr>`).join("")}</tbody></table>
       <h2 class="pr-sub">Grocery list</h2><div class="pr-cols2">${blank || !wk.grocery.length ? Array.from({ length: 16 }, () => `<div class="pr-check">${PR_BOX(false)}<span class="pr-fill"></span></div>`).join("") : wk.grocery.map(g => `<div class="pr-check">${PR_BOX(g.done)}<span>${e(g.t)}</span></div>`).join("")}</div>`;
   }
@@ -2479,7 +2566,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     return `<h2 class="pr-sub">Habit tracker</h2><table class="pr-table pr-habits"><thead><tr><th>Habit</th>${DAYS.map(d => `<th>${e(d)}</th>`).join("")}</tr></thead><tbody>${(habits.length ? habits : [{ name: "" }, { name: "" }, { name: "" }]).map(h => `<tr><td>${blank && !habits.length ? "" : `<b>${e(h.name)}</b>${h.mini ? `<br /><small>${e(h.mini)}</small>` : ""}`}</td>${DAYS.map((d, i) => `<td class="c">${PR_BOX(!blank && h.checks?.[i])}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   }
   function visionPrintHtml(blank) {
-    const cards = CATEGORIES.filter(c => state.vision[c]).map(c => { const v = state.vision[c]; return `<div class="pr-card"><h4>${e(c)}</h4>${blank ? prLines(3) : `<p><b>${e(v.title)}</b></p><p>${e(v.intention)}</p>`}</div>`; }).join("");
+    const cards = visionCards().map(v => `<div class="pr-card"><h4>${e(v.icon || "")} ${e(v.area || "Intention")}</h4>${blank ? prLines(3) : `<p><b>${e(v.title)}</b></p>${v.intention ? `<p>${e(v.intention)}</p>` : ""}`}</div>`).join("");
     const board = (state.visionBoard || []).map(item => { const url = imgUrl(item.src); return url ? `<figure class="pr-photo"><img src="${e(url)}" alt="" />${item.caption ? `<figcaption>${e(item.caption)}</figcaption>` : ""}</figure>` : ""; }).join("");
     return `<h1 class="pr-title">My 2027 vision</h1>
       <div class="pr-quote"><h4>My word for 2027</h4>${blank ? prLines(1) : `<p class="pr-word">${e(state.profile.theme)}</p><p>${e(state.profile.visionStatement)}</p>`}</div>
@@ -2494,6 +2581,60 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       <h2 class="pr-sub">Next 30 days</h2>${blank ? `<table class="pr-table"><thead><tr><th>Date</th><th>Bill / income</th><th>Amount</th><th>Paid</th></tr></thead><tbody>${Array.from({ length: 12 }, () => `<tr><td></td><td></td><td></td><td>${PR_BOX(false)}</td></tr>`).join("")}</tbody></table>` : `<table class="pr-table"><thead><tr><th>Date</th><th>Bill / income</th><th>Amount</th><th>Done</th></tr></thead><tbody>${rows.map(r => `<tr><td>${e(shortDay(r.k))} ${parseDateKey(r.k).getDate()}</td><td>${e(r.name)}<br /><small>${e(r.label || "")}</small></td><td>${e(r.amountText || "")}</td><td>${PR_BOX(r.done)}</td></tr>`).join("") || `<tr><td colspan="4">Set your balances in Finances to see bills here.</td></tr>`}</tbody></table>`}
       <h2 class="pr-sub">Money goals</h2>${blank ? goalBlock(null, true) : goals.map(g => goalBlock(g, false)).join("") || "<p>No goals yet.</p>"}`;
   }
+
+  function weekPrintHtml(blank) {
+    const start = weekKey || mondayOf(toDateKey(new Date()));
+    const days = weekRange(start);
+    const rec = weekRecord(start);
+    const todayKey = toDateKey(new Date());
+    const dayCells = days.map(key => {
+      const d = collectDay(key, todayKey, true);
+      const items = blank ? [] : [
+        ...(d.workout ? [`${PR_BOX(d.workout.done)} 💪 ${e(workoutLabel(d.workout))}`] : []),
+        ...d.events.map(ev => `${ev.time ? `<b>${e(formatEventTime(ev.time))}</b> ` : ""}${e(ev.title)}`),
+        ...d.deadlines.map(g => `🏁 ${e(g.title)}`),
+        ...d.steps.filter(x => !x.late).map(({ step }) => `${PR_BOX(step.done)} ${e(step.title)}`),
+        ...d.bills.map(r => `◈ ${e(r.name)}`),
+        ...d.orders.map(o => `🧾 ${e(o.item || "Order")}`),
+        ...d.posts.map(p => `✎ ${e(p.title)}`)
+      ];
+      return `<div class="pr-wkday"><h4>${e(shortDay(key))} ${parseDateKey(key).getDate()}</h4>${items.map(x => `<div class="pr-wkitem">${x}</div>`).join("")}${blank || items.length < 6 ? prLines(Math.max(2, 6 - items.length)) : ""}</div>`;
+    }).join("");
+    const todos = blank ? Array.from({ length: 6 }, () => `<div class="pr-check">${PR_BOX(false)}<span class="pr-fill"></span></div>`).join("") : (rec.todos.map(t => `<div class="pr-check">${PR_BOX(t.done)}<span>${e(t.title)}</span></div>`).join("") || Array.from({ length: 4 }, () => `<div class="pr-check">${PR_BOX(false)}<span class="pr-fill"></span></div>`).join(""));
+    return `<h1 class="pr-title">Week of ${e(weekLabel(start))}</h1>
+      <div class="pr-wkgrid">${dayCells}<div class="pr-wkday"><h4>Notes</h4>${prLines(6)}</div></div>
+      <div class="pr-grid2" style="margin-top:10pt">
+        <div><h3>Weekly Top 3</h3>${[0, 1, 2].map(i => `<div class="pr-pri"><b>${i + 1}</b>${blank || !rec.top3[i] ? `<span class="pr-fill"></span>` : `<span>${PR_BOX(rec.top3done[i])} ${e(rec.top3[i])}</span>`}</div>`).join("")}
+          <h3>Weekly to-do</h3>${todos}</div>
+        <div><h3>Weekly review</h3>${[["wins", "Wins"], ["lessons", "Lessons"], ["next", "Next week's focus"]].map(([k, l]) => `<h4>${l}</h4>${blank || !String(rec[k] || "").trim() ? prLines(3) : `<p class="pr-answer">${e(rec[k]).replace(/\n/g, "<br />")}</p>`}`).join("")}</div>
+      </div>`;
+  }
+  function ninetyPrintHtml(blank) {
+    const n = state.ninetyDay;
+    const ans = (v, lines = 2) => blank || !String(v || "").trim() ? prLines(lines) : `<p class="pr-answer">${e(v)}</p>`;
+    const phases = Object.entries(SPRINT_PHASES).map(([key, meta]) => {
+      const ph = n.phases[key];
+      return `<div class="pr-goal"><h3>${e(meta.title)} <small>${e(meta.range)}</small></h3>
+        <div class="pr-grid3"><div><h4>Focus</h4>${ans(ph.focus)}</div><div><h4>Milestone</h4>${ans(ph.milestone)}</div><div><h4>Success looks like</h4>${ans(ph.success)}</div></div>
+        <h4>Actions</h4>${blank ? Array.from({ length: 5 }, () => `<div class="pr-check">${PR_BOX(false)}<span class="pr-fill"></span></div>`).join("") : ph.actions.map(x => `<div class="pr-check">${PR_BOX(x.done)}<span>${e(x.title)}</span></div>`).join("") || "<p>No actions yet.</p>"}</div>`;
+    }).join("");
+    const weeks = n.weeks.map((w, i) => `<tr><td><b>Week ${i + 1}</b></td><td>${blank ? "" : e(w.focus || "")}</td><td>${blank ? "" : e(w.win || "")}</td><td class="c">${PR_BOX(!blank && w.done)}</td></tr>`).join("");
+    return `<h1 class="pr-title">30·60·90 plan${blank ? "" : ` · ${e(n.cycleName)}`}</h1>
+      <div class="pr-grid2"><div><h4>Vision for this cycle</h4>${ans(n.vision, 3)}</div><div><h4>Why it matters</h4>${ans(n.why, 3)}</div><div><h4>Reward</h4>${ans(n.reward)}</div><div><h4>Accountability</h4>${ans(n.accountability)}</div></div>
+      ${blank ? `<p class="pr-lead">Start date: ____________</p>` : `<p class="pr-lead">Starts ${e(formatDate(n.startDate))}</p>`}
+      <h2 class="pr-sub">Phases</h2>${phases}
+      <h2 class="pr-sub pr-break">12 weekly check-ins</h2><table class="pr-table"><thead><tr><th>Week</th><th>Focus</th><th>Win or lesson</th><th>Done</th></tr></thead><tbody>${weeks}</tbody></table>`;
+  }
+  function reviewPrintHtml(blank) {
+    const review = state.reflections.review || {};
+    const prompts = [["proud", "What I am most proud of"], ["changed", "How I changed this year"], ["released", "What I finally released"], ["carried", "What I want to carry into 2028"]];
+    const completed = state.goals.filter(goalDone).length;
+    const ms = Object.values(state.milestones).flat();
+    return `<h1 class="pr-title">My 2027 reflection</h1>
+      ${blank ? "" : `<div class="pr-grid3"><div class="pr-card"><h4>Goals completed</h4><p class="pr-word">${completed} / ${state.goals.length}</p></div><div class="pr-card"><h4>Milestones reached</h4><p class="pr-word">${ms.filter(m => m.done).length} / ${ms.length}</p></div><div class="pr-card"><h4>Year word</h4><p class="pr-word">${e(state.profile.theme)}</p></div></div>`}
+      ${prompts.map(([k, l], i) => `<div class="pr-prompt"><h4>${i + 1}. ${e(l)}</h4>${blank || !String(review[k] || "").trim() ? prLines(5) : `<p class="pr-answer">${e(review[k]).replace(/\n/g, "<br />")}</p>`}</div>`).join("")}`;
+  }
+
   function printCurrentPage() {
     const r = currentRoute;
     if (r === "monthly" || r === "quarterly") {
@@ -2512,6 +2653,13 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     }
     if (r === "vision") { openPrint({ title: "your 2027 vision", build: blank => visionPrintHtml(blank) }); return; }
     if (r === "money") { openPrint({ title: "Finances", build: blank => moneyPrintHtml(blank) }); return; }
+    if (r === "fitness" || r === "nutrition") {
+      openPrint({ title: r === "fitness" ? "Fitness" : "Nutrition", parts: [["planner", r === "fitness" ? "Just the weekly workout planner" : "Just the weekly meal planner + grocery list"], ["page", "Whole page (planner, focus, goals, milestones)"]], build: (blank, part) => part === "planner" ? `<h1 class="pr-title">${r === "fitness" ? "Weekly workout planner" : "Weekly meal planner"}</h1>${r === "fitness" ? fitnessPrint(blank) : nutritionPrint(blank)}` : focusPrintHtml(r, blank) });
+      return;
+    }
+    if (r === "today" && todayMode === "week") { openPrint({ title: "this week", build: blank => weekPrintHtml(blank) }); return; }
+    if (r === "ninety") { openPrint({ title: "your 30·60·90 plan", build: blank => ninetyPrintHtml(blank) }); return; }
+    if (r === "review") { openPrint({ title: "your 2027 reflection", build: blank => reviewPrintHtml(blank) }); return; }
     if (focusConfig[r === "habits" ? "selfcare" : r]) { openPrint({ title: focusData(r === "habits" ? "selfcare" : r).title.replace(/\s[^\w\s&]+$/u, ""), build: blank => focusPrintHtml(r, blank) }); return; }
     showToast("This page doesn't print yet");
   }
@@ -2636,7 +2784,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
 
     return `
       <section class="page">
-        ${pageIntro("HONOR THE WHOLE STORY", "Your 2027 reflection ❀", "Celebrate more than finished tasks. Notice the courage, boundaries, learning, and joy that shaped the year.")}
+        ${pageIntro("HONOR THE WHOLE STORY", "Your 2027 reflection ❀", "Celebrate more than finished tasks. Notice the courage, boundaries, learning, and joy that shaped the year.", `<button class="btn btn-secondary" data-action="print-page" type="button">🖨 Print</button>`)}
         <div class="review-grid">
           <article class="review-card"><p class="metric-label">Goals completed</p><span class="review-number">${completedGoals}</span><p>Out of ${state.goals.length} tracked goals</p></article>
           <article class="review-card"><p class="metric-label">Savings recorded</p><span class="review-number">${e(money(savings))}</span><p>Across ${state.funds.length} funds</p></article>
@@ -2844,6 +2992,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       ],
       onSubmit: values => {
         state.vision[category] = { ...item, title: values.title.trim(), intention: values.intention.trim() };
+        if (Array.isArray(state.visionCards)) state.visionCards.forEach(c => { if (c.area === category) { c.title = values.title.trim(); c.intention = values.intention.trim(); } });
         saveData("Intention updated");
         closeModal();
         render();
@@ -3231,6 +3380,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       return;
     }
     if (action === "print-page") { printCurrentPage(); return; }
+    if (action === "embed-reload") { const f = embedFrames[actionButton.dataset.route]; if (f) { try { f.contentWindow.location.reload(); } catch (_) { f.src = f.src; } } return; }
     if (action === "print-goal") { const g = state.goals.find(x => x.id === actionButton.dataset.id); if (g) openPrint({ title: "this goal", build: blank => goalsPrintHtml([g], blank, g.title) }); return; }
     if (action === "workout-toggle") { const done = toggleWorkoutDone(actionButton.dataset.date); if (done) burstAt(actionButton); render(); return; }
     if (action === "synced-info") {
@@ -3324,9 +3474,10 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       const path = actionButton.dataset.list;
       const list = editableList(path);
       const index = list.findIndex(x => x.id === actionButton.dataset.id);
-      if (action === "li-add") { listItemModal(path); return; }
+      if (action === "li-add") { if (path === "visioncards:all") visionCardModal(); else listItemModal(path); return; }
       if (index < 0) return;
       if (action === "li-edit") {
+        if (path === "visioncards:all") { visionCardModal(list[index]); return; }
         if (path === "vision:board") { const item = list[index]; imagePicker({ title: "Edit image", kicker: "VISION BOARD", current: item.src, caption: item.caption || "", onDone: (src, caption) => { if (src !== item.src) removeImage(item.src); item.src = src; item.caption = caption; saveData("Image saved"); } }); return; }
         listItemModal(path, list[index]); return;
       }

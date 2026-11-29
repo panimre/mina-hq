@@ -55,8 +55,8 @@ function renderComingSoon(key) {
 
 export const sectionRoutes = {
   money: () => renderMoneyPage(),
-  endochat: () => { location.href = "endochat.html"; return `<section class="content-card"><p>Opening EndoChat Studio…</p></section>`; },
-  content: () => { location.href = "content.html"; return `<section class="content-card"><p>Opening Content Studio…</p></section>`; }
+  endochat: () => "",
+  content: () => ""
 };
 
 export function dashboardSectionsCard() {
@@ -88,16 +88,16 @@ export function dashboardSectionsCard() {
           return tile({ accent: "acc-money" + (ms.negative ? " is-warn" : ""), icon: "◈", label: "Money", value: money(ms.left), detail, route: "money" });
         })()}
         ${(() => { const m = mbmSummary(); return tile({ accent: "acc-mbm", icon: "◆", label: "Made by Mina", value: m ? `${m.open} open order${m.open === 1 ? "" : "s"}` : `${mbmDone}/${mbm.length}`, detail: m ? `${m.units} blanks on hand${m.low ? ` · ${m.low} low or out` : ""}${m.overdue ? ` · ${m.overdue} overdue` : ""}` : "milestones", route: "business" }); })()}
-        ${tile({ accent: "acc-endo", icon: "🎙", label: "EndoChat", value: "Studio", detail: "Episodes, scripts, guests and marketing", href: "endochat.html", self: true })}
+        ${tile({ accent: "acc-endo", icon: "🎙", label: "EndoChat", value: "Studio", detail: "Episodes, scripts, guests and marketing", route: "endochat" })}
         ${(() => {
           const list = contentPosts();
-          if (!list) return tile({ accent: "acc-content", icon: "✎", label: "Content", value: "…", detail: "Loading your posting calendar", href: "content.html", self: true });
+          if (!list) return tile({ accent: "acc-content", icon: "✎", label: "Content", value: "…", detail: "Loading your posting calendar", route: "content" });
           const now = new Date(); const pad = n => String(n).padStart(2, "0"); const key = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
           const today = key(now); const sun = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay()); const sat = new Date(sun.getFullYear(), sun.getMonth(), sun.getDate() + 6);
           const week = list.filter(p => p.date >= key(sun) && p.date <= key(sat));
           const dueToday = list.filter(p => p.date === today && p.status !== "Posted").length;
           const posted = week.filter(p => p.status === "Posted").length;
-          return tile({ accent: "acc-content", icon: "✎", label: "Content", value: `${week.length} this week`, detail: `${posted} posted · ${dueToday ? dueToday + " due today" : "nothing due today"}`, href: "content.html", self: true });
+          return tile({ accent: "acc-content", icon: "✎", label: "Content", value: `${week.length} this week`, detail: `${posted} posted · ${dueToday ? dueToday + " due today" : "nothing due today"}`, route: "content" });
         })()}
         ${tile({ accent: "acc-ib", icon: "↗", label: "IB Command Center", value: "Open", detail: "Opens in a new tab", href: IB_URL })}
       </div>

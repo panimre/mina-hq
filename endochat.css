@@ -331,3 +331,12 @@ nav.bottom .on{color:var(--coral)}
 @media(min-width:900px){.hq-back-m{display:none}}
 .hq-gate{min-height:100vh;display:grid;place-items:center;text-align:center;padding:24px;color:var(--muted)}
 .hq-gate b{display:block;font-family:Poppins;color:var(--coral);font-size:20px;margin-bottom:6px}
+
+/* ---- Inside Mina HQ (embedded) ---- */
+html.hq-embed aside.side,html.hq-embed nav.bottom,html.hq-embed .hq-back,html.hq-embed .hq-back-m,html.hq-embed .mtop{display:none!important}
+html.hq-embed .wrap{padding:18px 20px 60px}
+.ec-topnav{position:sticky;top:0;z-index:20;display:flex;gap:4px;overflow-x:auto;padding:10px 14px;background:var(--surface);border-bottom:1px solid var(--line);scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.ec-topnav::-webkit-scrollbar{display:none}
+.ec-topnav a{flex:0 0 auto;display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;color:var(--muted);text-decoration:none;font-weight:700;font-size:13px;white-space:nowrap}
+.ec-topnav a:hover{background:rgba(0,0,0,.05)}
+.ec-topnav a.on{background:#E4603C;color:#fff}

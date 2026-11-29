@@ -110,9 +110,11 @@ function render(force){
   else if(r.startsWith("gfx-")) body=vGraphic(r.slice(4));
   else body=({dashboard:vDashboard,seasons:vSeasons,episodes:vEpisodes,brand:vBrand,launch:vLaunch,settings:vSettings,script:vScriptStudio,recording:vRecording,guests:vGuests,marketing:vMarketing}[r]||vSoon)(r);
   const y=window.scrollY;
+  const EMBED=document.documentElement.classList.contains("hq-embed");
+  const topnav=EMBED?`<nav class="ec-topnav" aria-label="EndoChat sections">${NAV.map(([k,l,ic])=>`<a href="#${k}" class="${nk===k?"on":""}"><span class="ic">${ic}</span>${l}</a>`).join("")}</nav>`:"";
   $("#root").innerHTML=`<div class="app">
    <aside class="side"><a class="hq-back" href="index.html">← Back to Mina HQ</a><div class="logo"><img src="${LOGO}" alt="EndoChat logo"><div><b>EndoChat</b><span>Studio</span></div></div>${side}</aside>
-   <main><div class="wrap"><a class="hq-back-m" href="index.html">← Mina HQ</a><div class="mtop"><img src="${LOGO}" alt="EndoChat logo"><div><b>EndoChat</b><span>Studio · ${esc(tagline)}</span></div></div>${body}</div></main>
+   <main>${topnav}<div class="wrap"><a class="hq-back-m" href="index.html">← Mina HQ</a><div class="mtop"><img src="${LOGO}" alt="EndoChat logo"><div><b>EndoChat</b><span>Studio · ${esc(tagline)}</span></div></div>${body}</div></main>
    <nav class="bottom">${bottom.map(([k,l,ic])=>`<a href="#${k}" class="${nk===k?"on":""}"><span class="ic">${ic}</span>${l}</a>`).join("")}<button data-act="menu" class="${inBottom?"":"on"}"><span class="ic">☰</span>More</button></nav>
   </div>`;
   if(!force) window.scrollTo(0,y);

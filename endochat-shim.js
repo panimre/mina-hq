@@ -8,7 +8,7 @@
 import { sb, configured, currentUser } from "./db.js";
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
 
-const APP_VERSION = "2";
+const APP_VERSION = "3";
 const TABLE = "hq_endochat";
 const BUCKET = "endochat";
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -218,9 +218,9 @@ async function start() {
   if (!configured) { gate("Mina HQ isn't connected yet", "<p>Finish the Supabase setup first.</p>", "← Back to Mina HQ"); return; }
   let user = null;
   try { user = await currentUser(); } catch (_) {}
-  if (!user) { location.replace("index.html?next=endochat"); return; }
+  if (!user) { (window.hqTop || (u => location.replace(u)))("index.html?next=endochat"); return; }
   uid = user.id;
-  sb.auth.onAuthStateChange((ev, session) => { if (ev === "SIGNED_OUT" || !session) location.replace("index.html"); });
+  sb.auth.onAuthStateChange((ev, session) => { if (ev === "SIGNED_OUT" || !session) (window.hqTop || (u => location.replace(u)))("index.html"); });
 
   let dbReady;
   try { await loadAll(); dbReady = db; }

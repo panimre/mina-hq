@@ -11,7 +11,7 @@ const gate = (title, msg) => {
 async function token() {
   const { data } = await sb.auth.getSession();
   const t = data.session?.access_token;
-  if (!t) { location.replace("index.html?next=content"); throw new Error("Signed out"); }
+  if (!t) { (window.hqTop || (u => location.replace(u)))("index.html?next=content"); throw new Error("Signed out"); }
   return t;
 }
 
@@ -51,8 +51,8 @@ async function start() {
   if (!configured) { gate("Mina HQ isn't connected yet", "Finish the Supabase setup first."); return; }
   let user = null;
   try { user = await currentUser(); } catch (_) {}
-  if (!user) { location.replace("index.html?next=content"); return; }
-  sb.auth.onAuthStateChange((ev, session) => { if (ev === "SIGNED_OUT" || !session) location.replace("index.html"); });
+  if (!user) { (window.hqTop || (u => location.replace(u)))("index.html?next=content"); return; }
+  sb.auth.onAuthStateChange((ev, session) => { if (ev === "SIGNED_OUT" || !session) (window.hqTop || (u => location.replace(u)))("index.html"); });
 
   // Quick check that the Phase 5 database step has run.
   const probe = await sb.from("content_posts").select("id").limit(1);

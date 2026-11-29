@@ -86,6 +86,14 @@ export function mbmSummary() {
   const today = todayKey();
   return { units: t.units, low: t.low + t.out, open: open.length, overdue: open.filter(o => o.due && o.due < today).length, dueToday: open.filter(o => o.due === today).length };
 }
+export function mbmDetail() {
+  if (!loaded) return null;
+  const open = orders().filter(o => o.status !== "Done" && o.status !== "Shipped").sort((a, b) => String(a.due || "9").localeCompare(String(b.due || "9")));
+  const low = [];
+  inv.styles.forEach(st => variations(st).forEach(v => { const k = vStatus(st, v.n); if (k !== "ok") low.push({ t: fullName(st, v.c, v.s), n: v.n, out: k === "out" }); }));
+  low.sort((a, b) => a.n - b.n);
+  return { orders: open.slice(0, 10).map(o => ({ t: o.item || "Order", client: o.client || "", due: o.due || "", status: o.status || "Pending" })), low: low.slice(0, 10) };
+}
 export function ordersDueOn(dateKey) {
   if (!loaded) return null;
   return orders().filter(o => o.due === dateKey).map(o => ({ ...o }));

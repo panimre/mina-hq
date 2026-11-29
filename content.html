@@ -675,6 +675,23 @@ textarea.line-inp{resize:none;min-height:80px;line-height:1.6}
 .hq-back:hover { opacity:1; }
 .hq-back-m { color:inherit; text-decoration:none; font-weight:700; }
 </style>
+<script>(function(){var emb=/[?&]embed=1/.test(location.search)||window.self!==window.top;if(emb)document.documentElement.classList.add("hq-embed");
+window.hqOpen=function(u){if(window.self!==window.top){try{window.parent.postMessage({hq:"open",target:u},location.origin);return;}catch(e){}}location.href=u;};
+window.hqTop=function(u){(window.self!==window.top?window.top.location:location).replace(u);};
+document.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest('a[href^="index.html"],a[href^="content.html"],a[href^="endochat.html"]');if(!a||window.self===window.top)return;if(a.target==="_blank")return;e.preventDefault();window.hqOpen(a.getAttribute("href"));},true);})();</script>
+<style>
+html.hq-embed .hq-back,html.hq-embed .hq-back-m,html.hq-embed .hq-row-back{display:none!important}
+.cs-topnav{display:none}
+@media (min-width:768px){
+  html.hq-embed #app.ready{grid-template-columns:1fr!important}
+  html.hq-embed #desktop-sidebar{display:none!important}
+  html.hq-embed .cs-topnav{display:flex;gap:4px;align-items:center;overflow-x:auto;padding:10px 16px;background:#fff;border-bottom:1px solid var(--blush,#f3d7d3);position:sticky;top:0;z-index:60}
+  .cs-topnav button{flex:0 0 auto;display:flex;align-items:center;gap:6px;padding:7px 13px;border:0;border-radius:999px;background:transparent;font:inherit;font-size:13px;font-weight:700;color:#7a5a63;cursor:pointer;white-space:nowrap}
+  .cs-topnav button:hover{background:rgba(139,32,64,.06)}
+  .cs-topnav button.active{background:#8b2040;color:#fff}
+  .cs-topnav .cs-new{margin-left:auto;background:#c2185b;color:#fff}
+}
+</style>
 </head>
 <body>
 
@@ -718,6 +735,14 @@ textarea.line-inp{resize:none;min-height:80px;line-height:1.6}
 
   <!-- ══════ DESKTOP MAIN ══════ -->
   <div id="desktop-main">
+    <nav class="cs-topnav" aria-label="Content Studio sections">
+      <button class="active" id="tnav-home" onclick="goScreen('home')">🏠 Home</button>
+      <button id="tnav-brands" onclick="goScreen('brands')">✦ Brands</button>
+      <button id="tnav-queue" onclick="goScreen('queue')">📋 Queue</button>
+      <button id="tnav-analytics" onclick="goScreen('analytics')">📊 Analytics</button>
+      <button id="tnav-settings" onclick="goScreen('settings')">⚙️ Settings</button>
+      <button class="cs-new" onclick="openComposer(null)">✦ New Post</button>
+    </nav>
     <div class="desktop-topbar">
       <div class="desktop-topbar-title" id="desktopTopbarTitle">Home</div>
       <div class="desktop-topbar-actions">
@@ -1232,8 +1257,8 @@ textarea.line-inp{resize:none;min-height:80px;line-height:1.6}
     <div class="screen-body">
       <div class="card">
         <div class="card-title" style="color:var(--rose)"><span class="ci">🔗</span> Connected to Mina HQ</div>
-        <div class="settings-row" onclick="location.href='index.html'"><div class="sr-icon">🏡</div><div class="sr-text"><div class="sr-title">Back to Mina HQ</div><div class="sr-sub" id="sbStatusLabel">Signed in · private to your login</div></div><div class="sr-arrow">›</div></div>
-        <div class="settings-row" onclick="location.href='endochat.html#marketing'"><div class="sr-icon">🎙</div><div class="sr-text"><div class="sr-title">EndoChat posts</div><div class="sr-sub">Made in EndoChat Studio · shown on this calendar</div></div><div class="sr-arrow">›</div></div>
+        <div class="settings-row hq-row-back" onclick="hqOpen('index.html')"><div class="sr-icon">🏡</div><div class="sr-text"><div class="sr-title">Back to Mina HQ</div><div class="sr-sub" id="sbStatusLabel">Signed in · private to your login</div></div><div class="sr-arrow">›</div></div>
+        <div class="settings-row" onclick="hqOpen('endochat.html#marketing')"><div class="sr-icon">🎙</div><div class="sr-text"><div class="sr-title">EndoChat posts</div><div class="sr-sub">Made in EndoChat Studio · shown on this calendar</div></div><div class="sr-arrow">›</div></div>
         <div class="settings-row"><div class="sr-icon">✨</div><div class="sr-text"><div class="sr-title">AI Captions (Claude)</div><div class="sr-sub" id="aiStatusLabel">Uses your private Mina HQ AI function</div></div></div>
       </div>
       <div class="card">
@@ -1428,7 +1453,7 @@ async function sb(path, opts={}){
     headers:{'apikey':SB_KEY,'Authorization':'Bearer '+token,'Content-Type':'application/json','Prefer':opts.prefer||'return=representation',...(opts.headers||{})},
     method:opts.method||'GET', body:opts.body?JSON.stringify(opts.body):undefined
   });
-  if(r.status===401){ location.replace('index.html?next=content'); throw new Error('Signed out'); }
+  if(r.status===401){ hqTop('index.html?next=content'); throw new Error('Signed out'); }
   if(!r.ok) throw new Error(await r.text());
   const t=await r.text(); return t?JSON.parse(t):null;
 }
@@ -1530,6 +1555,7 @@ function goScreen(id){
   if(nb)nb.classList.add('active');
   const sbnb=document.getElementById('sbnav-'+id);
   if(sbnb)sbnb.classList.add('active');
+  document.querySelectorAll('.cs-topnav button[id^="tnav-"]').forEach(b=>b.classList.toggle('active',b.id==='tnav-'+id));
   // Update desktop topbar title
   const tt = document.getElementById('desktopTopbarTitle');
   if(tt) tt.textContent = SCREEN_TITLES[id] || '';
@@ -2216,7 +2242,7 @@ async function savePost(){
   const bb=document.querySelector('.brand-sel-btn.sel');
   const brand=bb?bb.dataset.brand:'mom';
   if(brand==='endo'&&!(editingPostId&&posts.find(x=>x.id===editingPostId&&x.brand==='endo'&&!x._endo))){
-    if(confirm('EndoChat posts are made in EndoChat Studio so everything stays in one place. Open EndoChat Studio now?')) location.href='endochat.html#marketing';
+    if(confirm('EndoChat posts are made in EndoChat Studio so everything stays in one place. Open EndoChat Studio now?')) hqOpen('endochat.html#marketing');
     return;
   }
   const platforms=Array.from(document.querySelectorAll('.plat-btn.sel')).map(b=>b.dataset.p);
@@ -2455,7 +2481,7 @@ function queueItemHTML(p){
 function showPostDetail(id){
   const p=posts.find(x=>x.id===id);
   if(!p)return;
-  if(p._endo){ location.href='endochat.html#marketing'; return; }
+  if(p._endo){ hqOpen('endochat.html#marketing'); return; }
   activeDetailId=id;
   const b=BRANDS[p.brand]||BRANDS.mom;
   const d=p.scheduled_date?new Date(p.scheduled_date):null;

@@ -9,7 +9,11 @@
     <meta name="apple-mobile-web-app-title" content="Mina HQ" />
     <meta name="description" content="Ermina's private life dashboard." />
     <title>Mina HQ</title>
-    <link rel="stylesheet" href="hq.css?v=8" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="stylesheet" href="hq.css?v=10" />
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to planner</a>
@@ -52,13 +56,27 @@
           <button class="nav-item" data-route="goals" type="button"><span>◎</span> Goals & Action Plans</button>
           <button class="nav-item" data-route="ninety" type="button"><span>◐</span> 30·60·90 Plan</button>
 
+          <p class="nav-label">Brands</p>
+          <div class="nav-group" id="nav-brands">
+            <div class="nav-group-head">
+              <button class="nav-item acc-brands" data-route="brands" type="button"><span>✦</span> Brands</button>
+              <button class="nav-caret" id="nav-brands-toggle" type="button" aria-expanded="false" aria-controls="nav-brands-sub" aria-label="Show brand tabs">▸</button>
+            </div>
+            <div class="nav-sub" id="nav-brands-sub" hidden>
+              <button class="nav-item nav-subitem acc-mbm" data-route="business" type="button"><span>◆</span> Made by Mina</button>
+              <a class="nav-item nav-subitem acc-endo" href="endochat.html"><span>🎙</span> EndoChat</a>
+              <a class="nav-item nav-subitem acc-content" href="content.html"><span>✎</span> Content Studio</a>
+              <button class="nav-item nav-subitem" data-route="brands" data-brand="IB Unity" type="button"><span>◇</span> IB Unity</button>
+              <button class="nav-item nav-subitem" data-route="brands" data-brand="Master The Material" type="button"><span>◇</span> Master The Material</button>
+              <button class="nav-item nav-subitem" data-route="brands" data-brand="Mina Tutors Me" type="button"><span>◇</span> Mina Tutors Me</button>
+              <button class="nav-item nav-subitem" data-route="brands" data-brand="Bossy Fit By Mina" type="button"><span>◇</span> Bossy Fit By Mina</button>
+              <button class="nav-item nav-subitem" data-route="brands" data-brand="Moments of Mina" type="button"><span>◇</span> Moments of Mina</button>
+            </div>
+          </div>
+
           <p class="nav-label">Build the life</p>
           <button class="nav-item acc-money" data-route="money" type="button"><span>◈</span> Money</button>
           <button class="nav-item" data-route="career" type="button"><span>✧</span> Career & Learning</button>
-          <button class="nav-item acc-mbm" data-route="business" type="button"><span>◆</span> Made by Mina</button>
-          <button class="nav-item acc-brands" data-route="brands" type="button"><span>✦</span> Brands</button>
-          <a class="nav-item acc-endo" href="endochat.html"><span>🎙</span> EndoChat</a>
-          <a class="nav-item acc-content" href="content.html"><span>✎</span> Content</a>
           <button class="nav-item" data-route="home" type="button"><span>⌂</span> Home Projects</button>
           <button class="nav-item" data-route="wellness" type="button"><span>☼</span> Wellness & Self-Care</button>
           <button class="nav-item" data-route="relationships" type="button"><span>♥</span> Relationships</button>
@@ -93,7 +111,6 @@
             </div>
           </div>
           <div class="topbar-actions">
-            <button class="pill-button" id="calm-toggle" type="button" aria-pressed="false">☘ Focus view</button>
             <button class="icon-button" id="quick-add" type="button" aria-label="Add a goal">＋</button>
           </div>
         </header>
@@ -120,6 +137,6 @@
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <input id="backup-file" type="file" accept="application/json,.json" hidden />
 
-    <script type="module" src="app.js?v=8"></script>
+    <script type="module" src="app.js?v=10"></script>
   </body>
 </html>

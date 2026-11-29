@@ -1,0 +1,392 @@
+// Mina HQ widgets for the Scriptable app (iPhone + iPad).
+// One script, three widgets. Long-press a widget → Edit Widget → set Parameter to:
+//   today   Top 3, to-dos, next events, action steps due   (default)
+//   week    the week at a glance, including synced calendars
+//   goals   goal progress + Made by Mina orders/blanks + content posts due
+// Works in Small, Medium, Large, Extra Large (iPad) and Lock Screen sizes.
+// First time: open Scriptable, tap this script once and sign in with your Mina HQ email and password.
+// Your login is kept in Apple's Keychain on this device.
+
+const SUPABASE_URL = "https://yqdupjloqxmntkhbxxox.supabase.co";
+const ANON_KEY = "sb_publishable_eXSgHwMlUlcuK3WJ6HlWfg_WN4kbNBP";
+const SITE = "https://panimre.github.io/mina-hq/";
+const KC_LOGIN = "minahq.login";
+const KC_TOKEN = "minahq.token";
+const CACHE_FILE = "minahq-snapshot.json";
+
+const C = {
+  green: new Color("#315e4f"),
+  ink: Color.dynamic(new Color("#2c2a29"), new Color("#f4efe9")),
+  soft: Color.dynamic(new Color("#7b746e"), new Color("#b9b1aa")),
+  bg: Color.dynamic(new Color("#fffdf9"), new Color("#1d2421")),
+  accent: Color.dynamic(new Color("#315e4f"), new Color("#9fd0b9")),
+  blush: Color.dynamic(new Color("#c86b85"), new Color("#f0a6bb")),
+  track: Color.dynamic(new Color("#e6efe9"), new Color("#33413b")),
+  late: Color.dynamic(new Color("#b4533f"), new Color("#f19a86"))
+};
+
+// ---------- Sign-in ----------
+async function askLogin() {
+  const a = new Alert();
+  a.title = "Sign in to Mina HQ";
+  a.message = "Use the same email and password as the Mina HQ website. Saved in this device's Keychain.";
+  a.addTextField("Email", "");
+  a.addSecureTextField("Password", "");
+  a.addAction("Sign in");
+  a.addCancelAction("Cancel");
+  const i = await a.presentAlert();
+  if (i === -1) return null;
+  const login = { email: a.textFieldValue(0).trim(), password: a.textFieldValue(1) };
+  Keychain.set(KC_LOGIN, JSON.stringify(login));
+  if (Keychain.contains(KC_TOKEN)) Keychain.remove(KC_TOKEN);
+  return login;
+}
+
+async function accessToken(interactive) {
+  if (Keychain.contains(KC_TOKEN)) {
+    try { const t = JSON.parse(Keychain.get(KC_TOKEN)); if (t.exp > Date.now() + 120000) return t.access; } catch (e) { /* refresh */ }
+  }
+  let login = Keychain.contains(KC_LOGIN) ? JSON.parse(Keychain.get(KC_LOGIN)) : null;
+  if (!login && interactive) login = await askLogin();
+  if (!login) throw new Error("NEEDS_LOGIN");
+  const req = new Request(`${SUPABASE_URL}/auth/v1/token?grant_type=password`);
+  req.method = "POST";
+  req.headers = { apikey: ANON_KEY, "Content-Type": "application/json" };
+  req.body = JSON.stringify({ email: login.email, password: login.password });
+  const res = await req.loadJSON();
+  if (!res.access_token) {
+    if (interactive) {
+      const a = new Alert(); a.title = "Couldn't sign in"; a.message = res.error_description || res.msg || "Check your email and password."; a.addAction("Try again"); a.addCancelAction("Cancel");
+      if ((await a.presentAlert()) === 0) { Keychain.remove(KC_LOGIN); return accessToken(true); }
+    }
+    throw new Error("LOGIN_FAILED");
+  }
+  Keychain.set(KC_TOKEN, JSON.stringify({ access: res.access_token, exp: Date.now() + (res.expires_in || 3600) * 1000 }));
+  return res.access_token;
+}
+
+async function loadSnapshot(interactive) {
+  const fm = FileManager.local();
+  const path = fm.joinPath(fm.documentsDirectory(), CACHE_FILE);
+  try {
+    const token = await accessToken(interactive);
+    const req = new Request(`${SUPABASE_URL}/rest/v1/hq_docs?key=eq.hq-snapshot&select=data,updated_at`);
+    req.headers = { apikey: ANON_KEY, Authorization: `Bearer ${token}` };
+    const rows = await req.loadJSON();
+    if (Array.isArray(rows) && rows[0]?.data) {
+      fm.writeString(path, JSON.stringify(rows[0].data));
+      return rows[0].data;
+    }
+    if (Array.isArray(rows) && !rows.length) return { empty: true };
+    if (req.response?.statusCode === 401) { Keychain.contains(KC_TOKEN) && Keychain.remove(KC_TOKEN); }
+  } catch (e) {
+    if (String(e.message).includes("NEEDS_LOGIN") || String(e.message).includes("LOGIN_FAILED")) {
+      if (fm.fileExists(path)) return { ...JSON.parse(fm.readString(path)), stale: true };
+      return { needsLogin: true };
+    }
+  }
+  if (fm.fileExists(path)) return { ...JSON.parse(fm.readString(path)), stale: true };
+  return { offline: true };
+}
+
+// ---------- Helpers ----------
+const pad = n => String(n).padStart(2, "0");
+const keyOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const dateOf = key => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d, 12); };
+function addDays(key, n) { const d = dateOf(key); d.setDate(d.getDate() + n); return keyOf(d); }
+function time12(t) {
+  if (!t) return "";
+  const [h, m] = t.split(":").map(Number);
+  return `${((h + 11) % 12) + 1}${m ? ":" + pad(m) : ""}${h < 12 ? "a" : "p"}`;
+}
+const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const WD1 = ["S", "M", "T", "W", "T", "F", "S"];
+
+function txt(stack, s, size = 12, opts = {}) {
+  const t = stack.addText(String(s));
+  t.font = opts.bold ? Font.boldSystemFont(size) : opts.semibold ? Font.semiboldSystemFont(size) : Font.systemFont(size);
+  t.textColor = opts.color || C.ink;
+  t.lineLimit = opts.lines || 1;
+  if (opts.min) t.minimumScaleFactor = opts.min;
+  return t;
+}
+
+function bar(pct, w = 120, h = 6, color = C.accent) {
+  const dc = new DrawContext();
+  dc.size = new Size(w, h); dc.opaque = false; dc.respectScreenScale = true;
+  const r = h / 2;
+  let p = new Path(); p.addRoundedRect(new Rect(0, 0, w, h), r, r); dc.addPath(p); dc.setFillColor(C.track); dc.fillPath();
+  const fw = Math.max(h, Math.min(w, w * (pct || 0) / 100));
+  if (pct > 0) { p = new Path(); p.addRoundedRect(new Rect(0, 0, fw, h), r, r); dc.addPath(p); dc.setFillColor(color); dc.fillPath(); }
+  return dc.getImage();
+}
+
+function header(w, label, right) {
+  const row = w.addStack(); row.centerAlignContent();
+  txt(row, label, 11, { bold: true, color: C.accent });
+  row.addSpacer();
+  if (right) txt(row, right, 11, { color: C.soft });
+  w.addSpacer(6);
+}
+
+function bullet(stack, s, opts = {}) {
+  const row = stack.addStack(); row.centerAlignContent(); row.spacing = 5;
+  txt(row, opts.mark || "•", opts.size || 12, { color: opts.markColor || C.soft });
+  txt(row, s, opts.size || 12, { color: opts.color || C.ink, lines: opts.lines || 1, min: 0.8 });
+  return row;
+}
+
+function sizes(family) {
+  return {
+    small: family === "small", medium: family === "medium",
+    big: family === "large" || family === "extraLarge", xl: family === "extraLarge",
+    lock: String(family).startsWith("accessory")
+  };
+}
+
+// ---------- Widgets ----------
+function todayWidget(w, snap, family) {
+  const s = sizes(family);
+  const today = keyOf(new Date());
+  const d = (snap.days || {})[today] || { top3: [], todos: [], events: [], steps: [], orders: [], posts: [], bills: [] };
+  const nowHM = `${pad(new Date().getHours())}:${pad(new Date().getMinutes())}`;
+  const upcoming = d.events.filter(e => !e.time || e.end >= nowHM || e.time >= nowHM);
+  const nextTimed = d.events.find(e => e.time && e.time >= nowHM);
+  const stepsOpen = d.steps.filter(x => !x.done);
+  const overdue = snap.overdue || [];
+  const dueCount = stepsOpen.length + d.bills.filter(b => !b.done).length + d.orders.filter(o => o.status !== "Done" && o.status !== "Shipped").length + d.posts.filter(p => p.status !== "Posted").length;
+  w.url = SITE + "#today";
+
+  if (family === "accessoryInline") { txt(w, nextTimed ? `${time12(nextTimed.time)} ${nextTimed.t}` : `${dueCount} due today`, 12); return; }
+  if (family === "accessoryCircular") {
+    const st = w.addStack(); st.layoutVertically(); st.centerAlignContent();
+    txt(st, String(dueCount + overdue.length), 22, { bold: true }); txt(st, "due", 10); return;
+  }
+  if (family === "accessoryRectangular") {
+    txt(w, "TODAY", 10, { bold: true });
+    txt(w, nextTimed ? `${time12(nextTimed.time)} ${nextTimed.t}` : (d.top3.find(x => !x.done)?.t || "No events left"), 13, { semibold: true, lines: 1 });
+    txt(w, `${dueCount} due${overdue.length ? ` · ${overdue.length} overdue` : ""}`, 11);
+    return;
+  }
+
+  const date = new Date();
+  header(w, s.small ? "TODAY" : `TODAY · ${WD[date.getDay()].toUpperCase()} ${date.getDate()}`, s.small ? `${WD[date.getDay()]} ${date.getDate()}` : (dueCount ? `${dueCount} due` : ""));
+
+  if (s.small) {
+    const pris = d.top3.filter(x => !x.done).slice(0, 3);
+    if (pris.length) pris.forEach((p, i) => bullet(w, p.t, { mark: String(i + 1), markColor: C.accent, size: 12, lines: 1 }));
+    else if (upcoming.length) upcoming.slice(0, 3).forEach(e => bullet(w, `${e.time ? time12(e.time) + " " : ""}${e.t}`, { size: 12 }));
+    else txt(w, "Nothing scheduled. Pick your Top 3 in HQ.", 12, { lines: 3, color: C.soft });
+    w.addSpacer();
+    txt(w, `${upcoming.length} event${upcoming.length === 1 ? "" : "s"} · ${stepsOpen.length} step${stepsOpen.length === 1 ? "" : "s"}`, 10, { color: C.soft });
+    return;
+  }
+
+  const body = w.addStack(); body.spacing = 12;
+  const left = body.addStack(); left.layoutVertically(); left.spacing = 3;
+  const right = body.addStack(); right.layoutVertically(); right.spacing = 3;
+  const limit = s.big ? (s.xl ? 6 : 5) : 3;
+
+  txt(left, "TOP 3", 9, { bold: true, color: C.soft });
+  if (d.top3.length) d.top3.forEach((p, i) => bullet(left, p.t, { mark: p.done ? "✓" : String(i + 1), markColor: C.accent, color: p.done ? C.soft : C.ink }));
+  else txt(left, "Not set yet", 12, { color: C.soft });
+  if (s.big) {
+    left.addSpacer(6);
+    txt(left, "TO-DO", 9, { bold: true, color: C.soft });
+    const todos = d.todos.filter(t => !t.done);
+    if (todos.length) todos.slice(0, limit).forEach(t => bullet(left, t.t, { mark: "☐" }));
+    else txt(left, d.todos.length ? "All done ✓" : "No to-dos", 12, { color: C.soft });
+    left.addSpacer(6);
+    txt(left, "ACTION STEPS", 9, { bold: true, color: C.soft });
+    overdue.slice(0, 2).forEach(x => bullet(left, x.t, { mark: "!", markColor: C.late }));
+    if (stepsOpen.length) stepsOpen.slice(0, limit - Math.min(2, overdue.length)).forEach(x => bullet(left, x.t, { mark: "○", markColor: C.accent }));
+    else if (!overdue.length) txt(left, "None due today", 12, { color: C.soft });
+  }
+
+  txt(right, "NEXT UP", 9, { bold: true, color: C.soft });
+  if (upcoming.length) upcoming.slice(0, s.big ? limit + 1 : 3).forEach(e => bullet(right, `${e.time ? time12(e.time) + " " : ""}${e.t}`, { mark: "●", markColor: e.color ? new Color(e.color) : C.blush }));
+  else txt(right, "No more events", 12, { color: C.soft });
+  if (!s.big && stepsOpen.length) bullet(right, `${stepsOpen.length} action step${stepsOpen.length === 1 ? "" : "s"} due`, { mark: "○", markColor: C.accent });
+  if (s.big) {
+    right.addSpacer(6);
+    const extras = [
+      ...d.bills.filter(b => !b.done).map(b => `◈ ${b.t}`),
+      ...d.orders.filter(o => o.status !== "Done" && o.status !== "Shipped").map(o => `🧾 ${o.t}${o.client ? " · " + o.client : ""}`),
+      ...d.posts.filter(p => p.status !== "Posted").map(p => `✎ ${p.t}`)
+    ];
+    txt(right, "ALSO DUE", 9, { bold: true, color: C.soft });
+    if (extras.length) extras.slice(0, limit).forEach(x => txt(right, x, 12, { lines: 1, min: 0.8 }));
+    else txt(right, "Nothing else", 12, { color: C.soft });
+  }
+  w.addSpacer();
+}
+
+function weekWidget(w, snap, family) {
+  const s = sizes(family);
+  const today = keyOf(new Date());
+  const dow = (dateOf(today).getDay() + 6) % 7;
+  const start = addDays(today, -dow);
+  const keys = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  const day = k => (snap.days || {})[k] || null;
+  const items = k => { const d = day(k); if (!d) return []; return [...d.events.map(e => ({ t: `${e.time ? time12(e.time) + " " : ""}${e.t}`, color: e.color })), ...d.steps.filter(x => !x.done).map(x => ({ t: `○ ${x.t}` })), ...d.orders.map(o => ({ t: `🧾 ${o.t}` })), ...d.posts.filter(p => p.status !== "Posted").map(p => ({ t: `✎ ${p.t}` }))]; };
+  const total = keys.filter(k => k >= today).reduce((n, k) => n + items(k).length, 0);
+  w.url = SITE + "#week";
+
+  if (family === "accessoryInline") { txt(w, `This week: ${total} items left`, 12); return; }
+  if (family === "accessoryCircular") { const st = w.addStack(); st.layoutVertically(); txt(st, String(total), 22, { bold: true }); txt(st, "week", 10); return; }
+  if (family === "accessoryRectangular") {
+    txt(w, "THIS WEEK", 10, { bold: true });
+    const nextKey = keys.find(k => k > today && items(k).length);
+    txt(w, nextKey ? `${WD[dateOf(nextKey).getDay()]}: ${items(nextKey)[0].t}` : "Clear week ahead", 12, { semibold: true });
+    txt(w, `${total} items left`, 11);
+    return;
+  }
+
+  const a = dateOf(start), b = dateOf(keys[6]);
+  header(w, "THIS WEEK", `${a.toLocaleDateString("en-US", { month: "short", day: "numeric" })}–${b.getDate()}`);
+
+  if (s.small) {
+    const upcoming = keys.filter(k => k >= today).flatMap(k => items(k).map(x => ({ ...x, k }))).slice(0, 4);
+    if (upcoming.length) upcoming.forEach(x => bullet(w, `${k2d(x.k, today)} ${x.t}`, { size: 11 }));
+    else txt(w, "Nothing planned. Enjoy the space.", 12, { color: C.soft, lines: 3 });
+    w.addSpacer();
+    return;
+  }
+
+  // Day strip
+  const strip = w.addStack(); strip.spacing = s.big ? 6 : 4;
+  keys.forEach(k => {
+    const col = strip.addStack(); col.layoutVertically(); col.centerAlignContent();
+    const isToday = k === today;
+    col.backgroundColor = isToday ? C.accent : C.track;
+    col.cornerRadius = 9; col.setPadding(4, 6, 4, 6);
+    const n = items(k).length;
+    txt(col, WD1[dateOf(k).getDay()], 9, { bold: true, color: isToday ? C.bg : C.soft });
+    txt(col, String(dateOf(k).getDate()), 13, { bold: true, color: isToday ? C.bg : C.ink });
+    txt(col, n ? "•".repeat(Math.min(n, 3)) : " ", 9, { color: isToday ? C.bg : C.accent });
+  });
+  w.addSpacer(8);
+
+  const wk = snap.week || {};
+  if (s.big) {
+    const list = w.addStack(); list.layoutVertically(); list.spacing = 3;
+    keys.filter(k => k >= today).forEach(k => {
+      const it = items(k);
+      const row = list.addStack(); row.spacing = 6;
+      txt(row, `${WD[dateOf(k).getDay()]} ${dateOf(k).getDate()}`, 11, { bold: true, color: k === today ? C.accent : C.soft });
+      txt(row, it.length ? it.slice(0, s.xl ? 3 : 2).map(x => x.t).join("  ·  ") : "—", 11, { lines: 1, min: 0.75 });
+    });
+    list.addSpacer(6);
+  }
+  if (wk.top3?.length) {
+    txt(w, "WEEKLY TOP 3", 9, { bold: true, color: C.soft });
+    wk.top3.slice(0, s.big ? 3 : 2).forEach((p, i) => bullet(w, p.t, { mark: p.done ? "✓" : String(i + 1), markColor: C.accent, color: p.done ? C.soft : C.ink, size: 11 }));
+  } else {
+    const next = keys.filter(k => k >= today).flatMap(k => items(k).map(x => ({ ...x, k })))[0];
+    txt(w, next ? `Next: ${k2d(next.k, today)} ${next.t}` : "Set your weekly Top 3 in HQ", 11, { color: C.soft, lines: 2 });
+  }
+  w.addSpacer();
+}
+
+function k2d(k, today) { return k === today ? "Today" : WD[dateOf(k).getDay()]; }
+
+function goalsWidget(w, snap, family) {
+  const s = sizes(family);
+  const goals = snap.goals || [];
+  const biz = snap.business || null;
+  const today = keyOf(new Date());
+  const d = (snap.days || {})[today] || { posts: [], orders: [] };
+  const postsDue = d.posts.filter(p => p.status !== "Posted");
+  w.url = SITE + "#goals";
+
+  if (family === "accessoryInline") { txt(w, biz ? `${biz.open} open orders${biz.low ? ` · ${biz.low} low` : ""}` : `${goals.length} goals in motion`, 12); return; }
+  if (family === "accessoryCircular") { const st = w.addStack(); st.layoutVertically(); txt(st, biz ? String(biz.open) : String(goals.length), 22, { bold: true }); txt(st, biz ? "orders" : "goals", 10); return; }
+  if (family === "accessoryRectangular") {
+    txt(w, "GOALS & BUSINESS", 10, { bold: true });
+    if (goals[0]) txt(w, `${goals[0].p}% ${goals[0].t}`, 12, { semibold: true });
+    txt(w, `${biz ? `${biz.open} orders · ${biz.low} low · ` : ""}${postsDue.length} posts`, 11);
+    return;
+  }
+
+  header(w, s.small ? "GOALS" : "GOALS & BUSINESS", s.small ? "" : `${goals.length} active`);
+  const count = s.small ? 3 : s.big ? (s.xl ? 7 : 5) : 3;
+  const barW = s.small ? 120 : s.big ? 150 : 110;
+  const main = w.addStack(); main.spacing = 14;
+  const left = main.addStack(); left.layoutVertically(); left.spacing = s.big ? 6 : 4;
+  if (!goals.length) txt(left, "No active goals.", 12, { color: C.soft });
+  goals.slice(0, count).forEach(g => {
+    const row = left.addStack(); row.spacing = 6; row.centerAlignContent();
+    txt(row, `${g.p}%`, 11, { bold: true, color: C.accent });
+    txt(row, g.t, 12, { lines: 1, min: 0.8 });
+    left.addImage(bar(g.p, barW, 5));
+    if (s.big && g.next) txt(left, `Next: ${g.next}`, 10, { color: C.soft, lines: 1 });
+  });
+  if (!s.small) {
+    const right = main.addStack(); right.layoutVertically(); right.spacing = 4;
+    txt(right, "MADE BY MINA", 9, { bold: true, color: C.soft });
+    if (biz) {
+      txt(right, `${biz.open} open order${biz.open === 1 ? "" : "s"}`, 12, { semibold: true });
+      if (biz.overdue) txt(right, `${biz.overdue} overdue`, 11, { color: C.late });
+      txt(right, `${biz.low} blank${biz.low === 1 ? "" : "s"} low/out`, 11, { color: biz.low ? C.late : C.soft });
+    } else txt(right, "Open HQ once to load", 11, { color: C.soft });
+    right.addSpacer(6);
+    txt(right, "CONTENT TODAY", 9, { bold: true, color: C.soft });
+    if (postsDue.length) postsDue.slice(0, s.big ? 4 : 2).forEach(p => txt(right, `✎ ${p.t}`, 11, { lines: 1, min: 0.8 }));
+    else txt(right, "Nothing to post", 11, { color: C.soft });
+  }
+  w.addSpacer();
+}
+
+// ---------- Run ----------
+async function build(kind, family) {
+  const w = new ListWidget();
+  const lock = String(family).startsWith("accessory");
+  if (!lock) { w.backgroundColor = C.bg; w.setPadding(12, 14, 12, 14); }
+  const snap = await loadSnapshot(!config.runsInWidget);
+  if (snap.needsLogin) {
+    txt(w, "Mina HQ", 13, { bold: true, color: C.accent });
+    txt(w, "Open Scriptable and tap this script once to sign in.", 11, { lines: 4, color: C.soft });
+    return w;
+  }
+  if (snap.empty || snap.offline) {
+    txt(w, "Mina HQ", 13, { bold: true, color: C.accent });
+    txt(w, snap.empty ? "Open Mina HQ once in Safari so it can share today's info." : "Can't reach Mina HQ right now.", 11, { lines: 4, color: C.soft });
+    w.url = SITE;
+    return w;
+  }
+  if (kind === "week") weekWidget(w, snap, family);
+  else if (kind === "goals") goalsWidget(w, snap, family);
+  else todayWidget(w, snap, family);
+  if (!lock && snap.at) {
+    const ageH = (Date.now() - Date.parse(snap.at)) / 36e5;
+    if (ageH > 24) txt(w, `Last synced ${Math.round(ageH / 24)}d ago · open HQ to refresh`, 9, { color: C.soft });
+  }
+  w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
+  return w;
+}
+
+const kind = String(args.widgetParameter || "today").trim().toLowerCase();
+if (config.runsInWidget) {
+  Script.setWidget(await build(kind, config.widgetFamily));
+} else {
+  // Running in the app: sign in if needed, then show a preview.
+  const pick = new Alert();
+  pick.title = "Mina HQ widgets";
+  pick.message = "Preview a widget (signs you in the first time).";
+  ["Today", "This week", "Goals & business"].forEach(x => pick.addAction(x));
+  pick.addDestructiveAction("Sign out of this device");
+  pick.addCancelAction("Done");
+  const i = await pick.presentSheet();
+  if (i === 3) { if (Keychain.contains(KC_LOGIN)) Keychain.remove(KC_LOGIN); if (Keychain.contains(KC_TOKEN)) Keychain.remove(KC_TOKEN); }
+  else if (i >= 0) {
+    const k = ["today", "week", "goals"][i];
+    const size = new Alert(); size.title = "Size"; ["Small", "Medium", "Large"].forEach(x => size.addAction(x)); size.addCancelAction("Cancel");
+    const s = await size.presentSheet();
+    if (s >= 0) {
+      const fam = ["small", "medium", "large"][s];
+      const w = await build(k, fam);
+      if (fam === "small") await w.presentSmall(); else if (fam === "medium") await w.presentMedium(); else await w.presentLarge();
+    }
+  }
+}
+Script.complete();

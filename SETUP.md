@@ -163,7 +163,85 @@ The Made by Mina page now has three tabs:
 
 **Bring over your blanks:** Made by Mina → Inventory → **Import Blanks backup** → choose `mbm-blanks-backup.json` (sent to you separately; keep it off GitHub). That brings in your 4 styles, all counts and the change history.
 
+
+---
+
+# Notebook: notebooks, subjects and pages (no database step needed)
+
+Upload `index.html`, `app.js`, `hq.css`, `ink.js` and the new `notebooks.js`.
+- **Shelf:** each notebook is a colored cover with an icon. Your starred pages are pinned above it, and search covers page titles, typed notes and handwriting you've turned into text.
+- **Subjects:** colored tabs inside a notebook. Edit a subject to rename it, recolor it or change its tab position.
+- **Pages:** an Apple Pencil page plus an optional typed-notes box. Templates: lined, dot grid, blank, Cornell notes, to-do list, meeting notes and weekly plan (you can switch on any page). Star, reorder (drag or ↑ ↓), move to another subject or notebook, and flip to the previous/next page.
+- Pages you made in the old single Notebook move into **My Notebook › General** automatically.
+
+---
+
+# Build 10: weekly view, satisfaction wheel, calendars, notifications, widgets
+
+## What changed (just upload, no setup)
+- **Focus view** button removed.
+- **Today** is simpler: Top 3, To-dos and "Also on this day". The Apple Pencil page and the Check-in card are gone. Anything you wrote in them is still saved, just hidden.
+- **Weekly view**: a Day | Week toggle on Today, a **Week** tab on the Calendar, and a "This week" card on the Dashboard. It shows 7 day columns, a weekly Top 3 and to-dos, open action steps, and a weekly review.
+- **Action steps**: "Steps" are now called action steps. You can check them off on goal cards, the Board view, the goal page, Today/Week, Brands and the life-area pages.
+- **Satisfaction wheel**: on the Monthly reset and Quarterly reset pages. Rate the 8 areas from 1 to 10. Past wheels appear under "Your history"; tap one to lay it over the current wheel as a dashed line.
+- **Everything preset is editable**: on Career, Made by Mina, Home, Wellness, Relationships and Travel, use ✎ Edit heading, ＋ Add focus card and ＋ Add milestone. The ↑ ↓ ✎ ✕ buttons on each card or milestone reorder, edit or delete it. The Quarterly reset priorities work the same way.
+- **Sidebar**: a **Brands** section. Tap ▸ to show Made by Mina, EndoChat, Content Studio and your other five brands.
+- The notebook rework is included.
+
+## N1. Run the new SQL (2 minutes)
+Supabase → **SQL Editor** → New query → paste all of `setup-phase6.sql` → **Run**.
+The last line should show one row: `mina-hq-notify | * * * * * | true`.
+If you get an error about `pg_cron` or `pg_net`, go to **Database → Extensions**, turn on **pg_cron** and **pg_net**, then run the file again.
+
+## N2. Deploy the "hq" function (3 minutes)
+Calendars and notifications both need it.
+1. Supabase → **Edge Functions** → **Deploy a new function** → **Via Editor**. Name it exactly `hq`.
+2. Delete the sample code, paste everything from `hq-function.ts`, then click **Deploy**.
+3. Open the function's **Details** tab and turn **Enforce JWT verification** (sometimes called "Verify JWT") **OFF**. Then save.
+   The every-minute reminder check has no login, so the function checks for itself instead. Your calendar links and devices are still only reachable with your Mina HQ login.
+4. You don't need to add any secrets.
+
+## N3. Connect your calendars
+In Mina HQ: **Settings → Connected calendars → ＋ Connect a calendar**. Give it a name, paste the link, pick a color.
+Anyone with these links can see the calendar, so don't share them. They're stored only in your Mina HQ account.
+
+**Google Calendar** (on a computer; the phone app can't do this):
+calendar.google.com → ⚙ Settings → under "Settings for my calendars" click the calendar → scroll to **Integrate calendar** → copy **Secret address in iCal format** (it ends in `basic.ics`). Repeat for each calendar you want, such as family.
+
+**iCloud / Apple Calendar** (iPhone): Calendar app → **Calendars** → tap ⓘ next to the calendar → turn on **Public Calendar** → **Share Link…** → **Copy**. The link starts with `webcal://`, and that's fine.
+A "public" iCloud calendar isn't listed anywhere. Only someone who has the link can see it.
+
+**Outlook / Microsoft 365 (school)**: Outlook on the web → ⚙ Settings → **Calendar → Shared calendars** → **Publish a calendar** → pick the calendar and **Can view all details** → **Publish** → copy the **ICS** link.
+If "Publish a calendar" is missing or greyed out, BCPS has turned it off. You can forward school invites to your Google calendar instead.
+
+Events refresh every time you open HQ, and you can tap **Refresh** on a calendar in Settings. Use the colored chips above the Calendar to show or hide each one.
+
+## N4. Turn on notifications (iPhone and iPad, iOS 16.4+)
+Do this on each device:
+1. Open `https://panimre.github.io/mina-hq/` in **Safari** → Share button → **Add to Home Screen** → Add.
+2. Open Mina HQ **from the new Home Screen icon** and sign in. You sign in once more here, because the icon is separate from Safari.
+3. **Settings → Notifications → 🔔 Enable on this device** → Allow.
+4. Tap **Send test notification**.
+
+Pick which alerts you want and their times in the same card: Morning summary, Event reminders, Due & overdue, Weekly review, and Monthly & quarterly resets.
+Reminders are planned from what's in HQ the last time it was open on any device, two weeks ahead. Open it now and then, and anything you change on any device updates the plan.
+If nothing arrives: check iPhone Settings → Notifications → Mina HQ, and check that the `hq` function is deployed (N2) and the SQL ran (N1).
+
+## N5. Widgets (Scriptable)
+1. Install **Scriptable** (free) from the App Store.
+2. Open Scriptable → **＋** → paste everything from `mina-hq-widget.js` → tap the title at the top and rename it **Mina HQ** → Done.
+3. Tap the **Mina HQ** script once → choose a preview → sign in with your Mina HQ email and password. Your login is saved in Apple's Keychain on this device.
+4. Home Screen → long-press an empty spot → **＋** (top corner) → **Scriptable** → pick a size → **Add Widget**.
+5. Long-press the new widget → **Edit Widget**:
+   - **Script**: Mina HQ
+   - **When Interacting**: Open URL (it opens the right HQ page)
+   - **Parameter**: `today`, `week` or `goals`
+6. Repeat for each widget and size. On iPad, Extra Large works too.
+7. Lock Screen: long-press the Lock Screen → **Customize → Lock Screen** → tap the widget area → **Scriptable** → add a rectangular, round or inline widget → tap it → choose Mina HQ and a Parameter.
+
+iOS refreshes widgets about every 15–30 minutes. They show what HQ last shared, so open HQ now and then to keep them current.
+
 ---
 
 # Upload everything at once
-GitHub → `mina-hq` repo main page → **Add file → Upload files** → drag in **every file from mina-hq-all.zip** (plus your `endochat-logo.png`) → **Commit changes**. Then run, in order: `setup-phase2.sql` (if not done), `setup-phase4.sql`, `setup-phase5.sql`, deploy the `claude` function, restore your EndoChat backup, import your Blanks backup, and enter your Money balances.
+GitHub → `mina-hq` repo main page → **Add file → Upload files** → drag in **every file from mina-hq-all.zip** (plus your `endochat-logo.png`) → **Commit changes**. Then run, in order: `setup-phase2.sql` (if not done), `setup-phase4.sql`, `setup-phase5.sql`, `setup-phase6.sql`, deploy the `claude` and `hq` functions, restore your EndoChat backup, import your Blanks backup, and enter your Money balances. Then follow N3–N5 above for calendars, notifications and widgets.

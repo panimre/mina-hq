@@ -92,7 +92,9 @@ export function ordersDueOn(dateKey) {
 }
 
 /* ---------- page ---------- */
-export function renderMbmPage(goalsHtml) {
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" }[c]));
+
+export function renderMbmPage(goalsHtml, heading = null) {
   if (!loaded) { loadMbm().then(() => ctx.isOpen() && ctx.render()); }
   const s = loaded ? mbmSummary() : null;
   const tabs = [["goals", "Goals & Milestones"], ["inventory", "Inventory"], ["orders", "Orders"]].map(([k, l]) => `<button class="filter-button ${tab === k ? "active" : ""}" data-mbm="tab" data-v="${k}" type="button">${l}${k === "inventory" && s && s.low ? ` <span class="mbm-badge">${s.low}</span>` : ""}${k === "orders" && s && s.open ? ` <span class="mbm-badge">${s.open}</span>` : ""}</button>`).join("");
@@ -101,10 +103,10 @@ export function renderMbmPage(goalsHtml) {
   else if (!loaded) body = `<section class="content-card"><p class="day-empty">Loading…</p></section>`;
   else if (tab === "inventory") body = renderInventory();
   else body = renderOrders();
-  const action = tab === "inventory" ? `<button class="btn btn-primary" data-mbm="add-style" type="button">＋ Add style</button>` : tab === "orders" ? `<button class="btn btn-primary" data-mbm="add-order" type="button">＋ New order</button>` : `<button class="btn btn-primary" data-action="add-goal" data-category="Made by Mina" type="button">＋ Add goal</button>`;
+  const action = tab === "inventory" ? `<button class="btn btn-primary" data-mbm="add-style" type="button">＋ Add style</button>` : tab === "orders" ? `<button class="btn btn-primary" data-mbm="add-order" type="button">＋ New order</button>` : `<div class="inline-actions">${heading ? `<button class="btn btn-secondary" data-action="edit-focus-heading" data-key="business" type="button">✎ Edit heading</button>` : ""}<button class="btn btn-primary" data-action="add-goal" data-category="Made by Mina" type="button">＋ Add goal</button></div>`;
   return `
     <section class="page mbm-page">
-      ${ctx.pageIntro("CREATE WITH A BUSINESS RHYTHM", "Made by Mina ◆", "Goals, blanks inventory and orders for your custom creative products.", action)}
+      ${ctx.pageIntro(heading ? heading.kicker : "CREATE WITH A BUSINESS RHYTHM", heading ? esc(heading.title) : "Made by Mina ◆", heading ? heading.subtitle : "Goals, blanks inventory and orders for your custom creative products.", action)}
       <div class="filter-row mbm-tabs">${tabs}</div>
       ${body}
     </section>`;

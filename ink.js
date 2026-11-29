@@ -8,7 +8,7 @@ const W = 1000;                          // logical page width (all points use t
 const COLORS = [["#22342d", "Ink"], ["#3f705d", "Sage"], ["#c4452b", "Coral"], ["#355d6d", "Blue"], ["#7a4f8a", "Plum"]];
 const HIGHLIGHT = ["#f4dd72", "#bfe3c9", "#f6c7cf"];
 const SIZES = [["S", 2], ["M", 3.5], ["L", 6]];
-const PAPERS = [["lined", "Lined"], ["dot", "Dot grid"], ["blank", "Blank"]];
+const PAPERS = [["lined", "Lined"], ["dot", "Dot grid"], ["blank", "Blank"], ["cornell", "Cornell notes"], ["todo", "To-do list"], ["meeting", "Meeting notes"], ["weekly", "Weekly plan"]];
 
 const pages = {};       // key -> page data (cached)
 const loading = {};     // key -> promise
@@ -20,12 +20,12 @@ let finger = (() => { try { return localStorage.getItem("mina-hq-ink-finger") ==
 export function initInk(app) { ctxApp = app; }
 
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const blankPage = (h = 1300) => ({ v: 1, paper: "lined", h, strokes: [], text: "", updated: "" });
+const blankPage = (h = 1300, paper = "lined") => ({ v: 1, paper, h, strokes: [], text: "", updated: "" });
 
 /* ---------- HTML placeholder; mountInk() turns it into a live page ---------- */
 export function inkBlock(key, opts = {}) {
   const h = opts.height || 1300;
-  return `<div class="ink" data-ink-key="${esc(key)}" data-ink-h="${h}" data-ink-notes="${opts.notesTarget ? "1" : ""}">
+  return `<div class="ink" data-ink-key="${esc(key)}" data-ink-h="${h}" data-ink-paper="${esc(opts.paper || "lined")}" data-ink-notes="${opts.notesTarget ? "1" : ""}">
     <div class="ink-loading">Loading handwriting…</div></div>`;
 }
 
@@ -33,17 +33,17 @@ export function mountInk(root) {
   root.querySelectorAll(".ink[data-ink-key]:not([data-ink-ready])").forEach(el => {
     el.dataset.inkReady = "1";
     const key = el.dataset.inkKey;
-    getPage(key, Number(el.dataset.inkH) || 1300).then(page => build(el, key, page));
+    getPage(key, Number(el.dataset.inkH) || 1300, el.dataset.inkPaper || "lined").then(page => build(el, key, page));
   });
 }
 
-async function getPage(key, h) {
+async function getPage(key, h, paperKind = "lined") {
   if (pages[key]) return pages[key];
   if (!loading[key]) {
     loading[key] = loadDoc("ink:" + key).then(doc => {
-      pages[key] = doc?.data && Array.isArray(doc.data.strokes) ? { ...blankPage(h), ...doc.data } : blankPage(h);
+      pages[key] = doc?.data && Array.isArray(doc.data.strokes) ? { ...blankPage(h), ...doc.data } : blankPage(h, paperKind);
       return pages[key];
-    }).catch(() => { pages[key] = pages[key] || blankPage(h); return pages[key]; });
+    }).catch(() => { pages[key] = pages[key] || blankPage(h, paperKind); return pages[key]; });
   }
   return loading[key];
 }
@@ -119,11 +119,43 @@ function build(el, key, page) {
       g.strokeStyle = "#e3ddd2"; g.lineWidth = 1.2;
       for (let y = 80; y < page.h; y += 44) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
       g.strokeStyle = "#f0c9c9"; g.beginPath(); g.moveTo(70, 0); g.lineTo(70, page.h); g.stroke();
+    } else if (page.paper === "cornell") {
+      g.strokeStyle = "#e3ddd2"; g.lineWidth = 1.2;
+      const summaryTop = Math.max(500, page.h - 260);
+      for (let y = 120; y < summaryTop; y += 44) { g.beginPath(); g.moveTo(290, y); g.lineTo(W, y); g.stroke(); }
+      g.strokeStyle = "#c9b8a6"; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(0, 80); g.lineTo(W, 80); g.stroke();
+      g.beginPath(); g.moveTo(270, 80); g.lineTo(270, summaryTop); g.stroke();
+      g.beginPath(); g.moveTo(0, summaryTop); g.lineTo(W, summaryTop); g.stroke();
+      label("TOPIC / DATE", 20, 40); label("CUES & QUESTIONS", 20, 110); label("NOTES", 300, 110); label("SUMMARY", 20, summaryTop + 34);
+    } else if (page.paper === "todo") {
+      label("TO-DO", 30, 46);
+      g.strokeStyle = "#e3ddd2"; g.lineWidth = 1.2;
+      for (let y = 120; y < page.h - 20; y += 56) {
+        g.beginPath(); g.moveTo(90, y); g.lineTo(W - 30, y); g.stroke();
+        g.strokeStyle = "#b9ab9a"; g.lineWidth = 2; g.strokeRect(36, y - 34, 30, 30); g.strokeStyle = "#e3ddd2"; g.lineWidth = 1.2;
+      }
+    } else if (page.paper === "meeting") {
+      g.strokeStyle = "#c9b8a6"; g.lineWidth = 1.6;
+      [["MEETING", 50], ["DATE", 110], ["WITH", 170]].forEach(([l, y]) => { label(l, 30, y - 8); g.beginPath(); g.moveTo(160, y); g.lineTo(W - 30, y); g.stroke(); });
+      label("AGENDA", 30, 240); g.strokeRect(30, 255, W - 60, 220);
+      label("NOTES", 30, 520);
+      g.strokeStyle = "#e3ddd2"; g.lineWidth = 1.2;
+      const actTop = Math.max(800, page.h - 300);
+      for (let y = 580; y < actTop - 20; y += 44) { g.beginPath(); g.moveTo(30, y); g.lineTo(W - 30, y); g.stroke(); }
+      g.strokeStyle = "#c9b8a6"; label("ACTION ITEMS", 30, actTop + 10); g.strokeRect(30, actTop + 25, W - 60, page.h - actTop - 50);
+    } else if (page.paper === "weekly") {
+      const days = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY", "NOTES"];
+      const cols = 2, rows = 4, top = 70, cw = (W - 60) / cols, ch = (page.h - top - 30) / rows;
+      label("WEEK OF", 30, 44);
+      g.strokeStyle = "#c9b8a6"; g.lineWidth = 1.6;
+      days.forEach((d, i) => { const x = 30 + (i % cols) * cw, y = top + Math.floor(i / cols) * ch; g.strokeRect(x + 6, y + 6, cw - 12, ch - 12); label(d, x + 20, y + 34); });
     } else if (page.paper === "dot") {
       g.fillStyle = "#d7d0c4";
       for (let y = 40; y < page.h; y += 36) for (let x = 36; x < W; x += 36) { g.beginPath(); g.arc(x, y, 1.6, 0, Math.PI * 2); g.fill(); }
     }
   }
+  function label(text, x, y) { g.save(); g.fillStyle = "#a99583"; g.font = "700 18px 'DM Sans', system-ui, sans-serif"; g.fillText(text, x, y); g.restore(); }
   function strokePath(s) {
     const p = s.p; if (p.length < 3) return;
     g.save();
@@ -210,6 +242,7 @@ function build(el, key, page) {
       try {
         page.text = await convert(page);
         scheduleSave(key);
+        el.dispatchEvent(new CustomEvent("ink-text", { bubbles: true, detail: { key, text: page.text } }));
         const box = el.querySelector(".ink-text"); box.hidden = false; box.querySelector("textarea").value = page.text;
         ctxApp?.showToast?.("Turned into text. Edit it below.");
       } catch (err) { ctxApp?.showToast?.(err.message || "Couldn't read the handwriting"); }
@@ -220,7 +253,7 @@ function build(el, key, page) {
     if (ev.target.dataset.ink === "paper") { page.paper = ev.target.value; draw(); scheduleSave(key); }
   });
   el.addEventListener("input", ev => {
-    if (ev.target.matches("[data-ink-text]")) { page.text = ev.target.value; scheduleSave(key); }
+    if (ev.target.matches("[data-ink-text]")) { page.text = ev.target.value; scheduleSave(key); el.dispatchEvent(new CustomEvent("ink-text", { bubbles: true, detail: { key, text: page.text } })); }
   });
 }
 

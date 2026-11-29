@@ -1,10 +1,14 @@
 
+import { WHEEL_AREAS, wheelSvg, wheelAverage } from "./wheel.js";
+import { initSync, refreshCalendars, refreshOne, syncedOccurrences, calendarStatus, forgetCalendar, CAL_COLORS, normalizeUrl } from "./sync.js";
+import { pushSupported, isStandalone, registerSW, deviceStatus, enablePush, disablePush, sendTest, NOTIFY_DEFAULTS } from "./notify.js";
 import { configured, sb, currentUser, signIn, signOut, sendReset, setPassword, loadDoc, saveDoc } from "./db.js";
 import { mountSections, sectionRoutes, dashboardSectionsCard } from "./sections.js";
 import { loadMoney, linkedSaved, isLinkedFund, moneyOnDate } from "./money.js";
 import { initInk, inkBlock, mountInk, deleteInkPage } from "./ink.js";
 import { loadContent, contentPosts, markContentPosted, onContentChange } from "./content-data.js";
-import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
+import { mountMbm, loadMbm, renderMbmPage, ordersDueOn, mbmSummary as mbmSummaryApp } from "./mbm.js";
+import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } from "./notebooks.js";
 
 
   const LEGACY_KEY = "ermina-2027-vision-hub-v1";
@@ -68,8 +72,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
     },
     settings: {
       currency: "USD",
-      theme: "sage",
-      calm: false
+      theme: "sage"
     },
     goals: [
       {
@@ -356,9 +359,13 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
   let calendarYear = TODAY.getFullYear();
   let calendarMonth = TODAY.getMonth();
   let calendarView = "month";
+  let wheelQuarter = "";
+  let weekKey = "";
+  let todayMode = (() => { try { return localStorage.getItem("mina-hq-today-mode") === "week" ? "week" : "day"; } catch (_) { return "day"; } })();
+  let pushState = "";
+  let wheelCompare = {};
   let dayKey = "";
   let inkQuarter = "Q1";
-  let notebookPageId = null;
   let endoCache = null, endoLoading = false, endoLoadedAt = 0;
   let calendarFilter = "All";
   let calendarAgendaDate = "";
@@ -421,7 +428,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
       },
       quarters: { ...base.quarters, ...(saved.quarters || {}) },
       days: saved.days && typeof saved.days === "object" ? saved.days : {},
-      notebook: Array.isArray(saved.notebook) ? saved.notebook : [],
+      notebooks: migrateNotebooks(saved),
       goals: (Array.isArray(saved.goals) ? saved.goals : base.goals).map(goal => ({ ...goal, steps: Array.isArray(goal.steps) ? goal.steps : [] }))
     };
   }
@@ -448,6 +455,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
     setStatus("saving");
     clearTimeout(syncTimer);
     syncTimer = setTimeout(pushNow, 700);
+    scheduleSnapshot();
   }
 
   async function pushNow() {
@@ -495,14 +503,14 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
   }
 
   function validRoute(route) {
-    return ["dashboard", "vision", "goals", "ninety", "calendar", "money", "career", "business", "home", "wellness", "relationships", "travel", "habits", "monthly", "quarterly", "review", "settings", "brands", "today", "notebook", ...Object.keys(sectionRoutes)].includes(route);
+    return ["dashboard", "vision", "goals", "ninety", "calendar", "money", "career", "business", "home", "wellness", "relationships", "travel", "habits", "monthly", "quarterly", "review", "settings", "brands", "today", "week", "notebook", ...Object.keys(sectionRoutes)].includes(route);
   }
 
   function navigate(route) {
     if (!validRoute(route)) route = "dashboard";
     if (route !== "goals") goalDetailId = null;
-    if (route === "today") dayKey = toDateKey(new Date());
-    if (route !== "notebook") notebookPageId = null;
+    if (route === "today" || route === "week") dayKey = toDateKey(new Date());
+    if (route !== "notebook") resetNotebookView();
     currentRoute = route;
     if (location.hash !== `#${route}`) history.pushState(null, "", `#${route}`);
     render();
@@ -511,13 +519,22 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  function setBrandsNav(open, remember = true) {
+    const sub = document.getElementById("nav-brands-sub");
+    const caret = document.getElementById("nav-brands-toggle");
+    if (!sub || !caret) return;
+    sub.hidden = !open;
+    caret.setAttribute("aria-expanded", String(open));
+    caret.textContent = open ? "▾" : "▸";
+    caret.setAttribute("aria-label", open ? "Hide brand tabs" : "Show brand tabs");
+    if (remember) { try { localStorage.setItem("mina-hq-brands-open", open ? "1" : "0"); } catch (_) {} }
+  }
+
   function setTheme() {
     document.body.classList.remove("theme-berry", "theme-ocean", "calm-mode");
+    if (state.settings.calm) delete state.settings.calm;
     if (state.settings.theme === "berry") document.body.classList.add("theme-berry");
     if (state.settings.theme === "ocean") document.body.classList.add("theme-ocean");
-    if (state.settings.calm) document.body.classList.add("calm-mode");
-    const calmButton = document.getElementById("calm-toggle");
-    calmButton?.setAttribute("aria-pressed", String(Boolean(state.settings.calm)));
   }
 
   function money(value) {
@@ -619,7 +636,12 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
       completed: post.status === "Posted",
       occurrenceId: `content-${post.id}`
     }));
-    return [...goalEvents, ...customEvents, ...contentEvents]
+    const syncedEvents = syncedOccurrences(RANGE_START_KEY, RANGE_END_KEY).map(o => ({
+      id: o.id, title: o.title, date: o.date, occurrenceDate: o.date, time: o.time, endTime: o.endTime,
+      category: "Synced", notes: [o.calName, o.location].filter(Boolean).join(" · "), source: "synced",
+      color: o.color, calName: o.calName, allDay: o.allDay, location: o.location, occurrenceId: o.id
+    }));
+    return [...goalEvents, ...customEvents, ...contentEvents, ...syncedEvents]
       .filter(event => event.occurrenceDate && event.occurrenceDate >= RANGE_START_KEY && event.occurrenceDate <= RANGE_END_KEY)
       .sort((a, b) => a.occurrenceDate.localeCompare(b.occurrenceDate) || String(a.time || "").localeCompare(String(b.time || "")));
   }
@@ -738,9 +760,13 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
 
   function render() {
     setTheme();
+    if (currentRoute === "week") { todayMode = "week"; weekKey = mondayOf(toDateKey(new Date())); currentRoute = "today"; }
     document.querySelectorAll(".nav-item").forEach(button => {
-      button.classList.toggle("active", button.dataset.route === currentRoute);
+      const isBrandSub = Boolean(button.dataset.brand);
+      const on = button.dataset.route === currentRoute && (!isBrandSub || button.dataset.brand === brandTab);
+      button.classList.toggle("active", on);
     });
+    if (currentRoute === "brands" || currentRoute === "business") setBrandsNav(true, false);
 
     const routes = {
       dashboard: renderDashboard,
@@ -749,7 +775,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
       ninety: renderNinetyDay,
       calendar: renderCalendar,
       career: () => renderFocusPage("career"),
-      business: () => renderMbmPage(renderFocusPage("business", true)),
+      business: () => renderMbmPage(renderFocusPage("business", true), focusData("business")),
       home: () => renderFocusPage("home"),
       wellness: () => renderFocusPage("wellness"),
       relationships: () => renderFocusPage("relationships"),
@@ -757,7 +783,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
       habits: renderHabits,
       brands: renderBrands,
       today: () => renderDayPage("today"),
-      notebook: renderNotebook,
+      notebook: renderNotebooks,
       monthly: renderMonthly,
       quarterly: renderQuarterly,
       review: renderReview,
@@ -840,6 +866,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
 
         ${importBanner()}
         ${dashboardSectionsCard()}
+        ${dashboardWeekCard()}
 
         <div class="metric-grid">
           <article class="metric-card"><p class="metric-label">Goals in motion</p><p class="metric-value">${completed}/${state.goals.length}</p><p class="metric-detail">${completed} complete · ${state.goals.length - completed} still growing</p></article>
@@ -948,14 +975,14 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
     const pct = all.total ? Math.round(all.done / all.total * 100) : 0;
     return `
       <section class="content-card goal-quarter-card">
-        <div class="card-header"><div><p class="section-kicker">${q} ${planYear()}${q === currentQuarter() ? " · THIS QUARTER" : ""}</p><h3 class="card-title">Steps due in ${q}</h3></div><span class="soft-chip">${all.done}/${all.total} done</span></div>
+        <div class="card-header"><div><p class="section-kicker">${q} ${planYear()}${q === currentQuarter() ? " · THIS QUARTER" : ""}</p><h3 class="card-title">Action steps due in ${q}</h3></div><span class="soft-chip">${all.done}/${all.total} done</span></div>
         ${progressBar(pct)}
         <div class="compact-list" style="margin-top:12px">${due.slice(0, 6).map(({ goal, step }) => `
           <article class="compact-item">
-            <button class="milestone-check" data-action="toggle-step" data-goal="${e(goal.id)}" data-id="${e(step.id)}" type="button" aria-label="Mark step done"></button>
+            <button class="milestone-check" data-action="toggle-step" data-goal="${e(goal.id)}" data-id="${e(step.id)}" type="button" aria-label="Mark action step done"></button>
             <div class="click-row" data-action="open-goal" data-id="${e(goal.id)}"><h4>${e(step.title)}</h4><p>${e(goal.title)}${step.due ? ` · due ${e(formatDate(step.due).replace(`, ${planYear()}`, ""))}` : ""}</p></div>
-          </article>`).join("") || `<div class="empty-state compact"><div><p>Nothing open for ${q}. Open a goal and tag its steps with a quarter.</p></div></div>`}</div>
-        ${due.length > 6 ? `<p class="habit-footnote">+ ${due.length - 6} more open steps in ${q}</p>` : ""}
+          </article>`).join("") || `<div class="empty-state compact"><div><p>Nothing open for ${q}. Open a goal and tag its action steps with a quarter.</p></div></div>`}</div>
+        ${due.length > 6 ? `<p class="habit-footnote">+ ${due.length - 6} more open action steps in ${q}</p>` : ""}
       </section>`;
   }
 
@@ -972,7 +999,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
 
     return `
       <section class="page">
-        ${pageIntro("BIG DREAMS, DOABLE STEPS", "Goals & action plans ✨", "Break each goal into steps, tag them by quarter, and watch progress fill in on its own.", `<button class="btn btn-primary" data-action="add-goal" data-category="${e(BRANDS.includes(goalFilter) || LIFE_CATEGORIES.includes(goalFilter) ? goalFilter : "")}" type="button">＋ New goal</button>`)}
+        ${pageIntro("BIG DREAMS, DOABLE STEPS", "Goals & action plans ✨", "Break each goal into action steps, tag them by quarter, and check them off as you go. Progress fills in on its own.", `<button class="btn btn-primary" data-action="add-goal" data-category="${e(BRANDS.includes(goalFilter) || LIFE_CATEGORIES.includes(goalFilter) ? goalFilter : "")}" type="button">＋ New goal</button>`)}
         ${quarterFocusCard()}
         <div class="goal-toolbar">
           <div class="filter-row">${goalCategorySelect()}${quarters}</div>
@@ -997,6 +1024,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
               <b>${e(goal.title)}</b>
               ${progressBar(p)}
               <small>${p}% · due ${e(formatDate(goal.deadline))}</small>
+              ${actionChecklist(goal, 3, true)}
               <select class="select-control goal-status-select" data-goal-status="${e(goal.id)}" aria-label="Status">${GOAL_STATUSES.map(([k, l]) => `<option value="${k}" ${k === key ? "selected" : ""}>${l}</option>`).join("")}</select>
             </article>`;
           }).join("") || `<p class="goal-col-empty">Drop goals here</p>`}
@@ -1018,12 +1046,12 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
         ${QUARTERS.map(q => {
           const st = quarterStats(goal, q);
           const pct = st.total ? Math.round(st.done / st.total * 100) : 0;
-          return `<div class="tl-cell ${st.total ? "has" : ""} ${st.total && st.done === st.total ? "full" : ""}">${st.total ? `<span class="tl-bar"><i style="width:${pct}%"></i></span><small>${st.done}/${st.total} steps</small>` : ""}${dq === q ? `<span class="tl-flag" title="Deadline ${e(formatDate(goal.deadline))}">🏁 ${e(formatDate(goal.deadline).replace(`, ${year}`, ""))}</span>` : ""}</div>`;
+          return `<div class="tl-cell ${st.total ? "has" : ""} ${st.total && st.done === st.total ? "full" : ""}">${st.total ? `<span class="tl-bar"><i style="width:${pct}%"></i></span><small>${st.done}/${st.total} action steps</small>` : ""}${dq === q ? `<span class="tl-flag" title="Deadline ${e(formatDate(goal.deadline))}">🏁 ${e(formatDate(goal.deadline).replace(`, ${year}`, ""))}</span>` : ""}</div>`;
         }).join("")}
       </div>`;
     }).join("");
     return `<div class="goal-timeline">${head}${rows || `<div class="empty-state"><div><p>No goals to show.</p></div></div>`}</div>
-      <p class="habit-footnote">Each cell shows the steps tagged for that quarter. 🏁 marks the goal's deadline. Deadlines outside ${year} don't show a flag.</p>`;
+      <p class="habit-footnote">Each cell shows the action steps tagged for that quarter. 🏁 marks the goal's deadline. Deadlines outside ${year} don't show a flag.</p>`;
   }
 
   function renderGoalDetail(id) {
@@ -1038,15 +1066,15 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
       const st = { total: list.length, done: list.filter(step => step.done).length };
       return `
         <section class="content-card step-group ${q && q === currentQuarter() ? "is-current" : ""}">
-          <div class="card-header"><div><p class="section-kicker">${q ? `${q} ${planYear()}${q === currentQuarter() ? " · THIS QUARTER" : ""}` : "NO QUARTER YET"}</p><h3 class="card-title">${q ? ["January – March", "April – June", "July – September", "October – December"][QUARTERS.indexOf(q)] : "Unscheduled steps"}</h3></div><span class="soft-chip">${st.done}/${st.total}</span></div>
+          <div class="card-header"><div><p class="section-kicker">${q ? `${q} ${planYear()}${q === currentQuarter() ? " · THIS QUARTER" : ""}` : "NO QUARTER YET"}</p><h3 class="card-title">${q ? ["January – March", "April – June", "July – September", "October – December"][QUARTERS.indexOf(q)] : "Unscheduled action steps"}</h3></div><span class="soft-chip">${st.done}/${st.total}</span></div>
           ${st.total ? progressBar(Math.round(st.done / st.total * 100)) : ""}
           <div class="step-list">${list.map(step => `
             <div class="step-item ${step.done ? "done" : ""}">
               <button class="milestone-check ${step.done ? "checked" : ""}" data-action="toggle-step" data-goal="${e(goal.id)}" data-id="${e(step.id)}" type="button" aria-label="${step.done ? "Mark not done" : "Mark done"}">${step.done ? "✓" : ""}</button>
               <div class="step-copy"><strong>${e(step.title)}</strong>${step.due ? `<span>Due ${e(formatDate(step.due))}</span>` : ""}${step.notes ? `<span>${e(step.notes)}</span>` : ""}</div>
               <button class="icon-text-button" data-action="edit-step" data-goal="${e(goal.id)}" data-id="${e(step.id)}" type="button">Edit</button>
-            </div>`).join("") || `<p class="goal-col-empty">No steps in ${q} yet.</p>`}</div>
-          ${q ? `<button class="btn btn-soft btn-small" data-action="add-step" data-goal="${e(goal.id)}" data-quarter="${q}" type="button" style="margin-top:10px">＋ Add ${q} step</button>` : ""}
+            </div>`).join("") || `<p class="goal-col-empty">No action steps in ${q} yet.</p>`}</div>
+          ${q ? `<button class="btn btn-soft btn-small" data-action="add-step" data-goal="${e(goal.id)}" data-quarter="${q}" type="button" style="margin-top:10px">＋ Add ${q} action step</button>` : ""}
         </section>`;
     }).join("");
 
@@ -1060,7 +1088,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
               <h2 class="goal-detail-title">${e(goal.title)}</h2>
               <p>${e(goal.why || "")}</p>
             </div>
-            <div class="sprint-hero-meter goal-meter" style="--sprint-progress:${p * 3.6}deg"><div><strong>${p}%</strong><span>${steps.length ? "from steps" : "manual"}</span></div></div>
+            <div class="sprint-hero-meter goal-meter" style="--sprint-progress:${p * 3.6}deg"><div><strong>${p}%</strong><span>${steps.length ? "from action steps" : "manual"}</span></div></div>
           </div>
           <div class="sprint-plan-grid">
             <div class="sprint-plan-block"><span>Measure of success</span><p>${e(goal.measure || "—")}</p></div>
@@ -1069,11 +1097,11 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
           </div>
           <div class="quarter-strip">${QUARTERS.map(q => { const st = quarterStats(goal, q); return `<div class="${q === currentQuarter() ? "now" : ""}"><span>${q}</span><strong>${st.total ? `${st.done}/${st.total}` : "—"}</strong>${progressBar(st.total ? st.done / st.total * 100 : 0)}</div>`; }).join("")}</div>
           <div class="inline-actions" style="margin-top:14px">
-            <button class="btn btn-primary btn-small" data-action="add-step" data-goal="${e(goal.id)}" data-quarter="${currentQuarter()}" type="button">＋ Add step</button>
+            <button class="btn btn-primary btn-small" data-action="add-step" data-goal="${e(goal.id)}" data-quarter="${currentQuarter()}" type="button">＋ Add action step</button>
             <button class="btn btn-secondary btn-small" data-action="edit-goal" data-id="${e(goal.id)}" type="button">Edit goal</button>
             <button class="btn btn-soft btn-small" data-action="delete-goal" data-id="${e(goal.id)}" type="button">Delete</button>
           </div>
-          ${steps.length ? "" : `<p class="habit-footnote">Add steps and the progress fills in on its own. Until then, it uses the % you set when editing the goal.</p>`}
+          ${steps.length ? "" : `<p class="habit-footnote">Add action steps and the progress fills in on its own. Until then, it uses the % you set when editing the goal.</p>`}
         </section>
         <div class="step-groups">${groups}</div>
       </section>`;
@@ -1095,7 +1123,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
     }).join("");
     return `
       <section class="page">
-        ${pageIntro("GROW WHAT YOU OWN", "Brands ✦", "Goals for each of your brands, broken into steps by quarter.", `<button class="btn btn-primary" data-action="add-goal" data-category="${e(brandTab)}" type="button">＋ ${e(categoryMeta[brandTab].short)} goal</button>`)}
+        ${pageIntro("GROW WHAT YOU OWN", "Brands ✦", "Goals for each of your brands, broken into action steps by quarter.", `<button class="btn btn-primary" data-action="add-goal" data-category="${e(brandTab)}" type="button">＋ ${e(categoryMeta[brandTab].short)} goal</button>`)}
         <div class="brand-overview">${overview}</div>
         <div class="filter-row brand-tabs">${tabs}</div>
         <div class="two-col" style="margin-top:14px">
@@ -1104,12 +1132,12 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
             <div class="goals-grid single">${goals.map(goalCard).join("") || `<div class="empty-state"><div><div class="empty-icon">${categoryMeta[brandTab].icon}</div><h3>No ${e(brandTab)} goals yet</h3><p>Add one clear result for this brand, then break it into quarterly steps.</p><button class="btn btn-primary" data-action="add-goal" data-category="${e(brandTab)}" type="button">Add a goal</button></div></div>`}</div>
           </section>
           <section class="content-card">
-            <div class="card-header"><div><p class="section-kicker">${q} ${planYear()}</p><h3 class="card-title">This quarter's steps</h3></div><span class="soft-chip">${qSteps.filter(x => x.step.done).length}/${qSteps.length}</span></div>
+            <div class="card-header"><div><p class="section-kicker">${q} ${planYear()}</p><h3 class="card-title">This quarter's action steps</h3></div><span class="soft-chip">${qSteps.filter(x => x.step.done).length}/${qSteps.length}</span></div>
             <div class="step-list">${qSteps.map(({ goal, step }) => `
               <div class="step-item ${step.done ? "done" : ""}">
-                <button class="milestone-check ${step.done ? "checked" : ""}" data-action="toggle-step" data-goal="${e(goal.id)}" data-id="${e(step.id)}" type="button" aria-label="Toggle step">${step.done ? "✓" : ""}</button>
+                <button class="milestone-check ${step.done ? "checked" : ""}" data-action="toggle-step" data-goal="${e(goal.id)}" data-id="${e(step.id)}" type="button" aria-label="Toggle action step">${step.done ? "✓" : ""}</button>
                 <div class="step-copy click-row" data-action="open-goal" data-id="${e(goal.id)}"><strong>${e(step.title)}</strong><span>${e(goal.title)}${step.due ? ` · due ${e(formatDate(step.due))}` : ""}</span></div>
-              </div>`).join("") || `<p class="goal-col-empty">No ${q} steps for ${e(brandTab)} yet.</p>`}</div>
+              </div>`).join("") || `<p class="goal-col-empty">No ${q} action steps for ${e(brandTab)} yet.</p>`}</div>
           </section>
         </div>
       </section>`;
@@ -1195,6 +1223,23 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
       </section>`;
   }
 
+  // Checkable action-step list used on goal cards, board cards and life-area pages.
+  function actionChecklist(goal, limit = 5, compact = false) {
+    const steps = goalSteps(goal);
+    const open = steps.filter(step => !step.done).sort((x, y) => String(x.due || "9").localeCompare(String(y.due || "9")));
+    const done = steps.filter(step => step.done);
+    const today = toDateKey(new Date());
+    const rows = open.slice(0, limit).map(step => `
+      <div class="ac-row">
+        <button class="milestone-check" data-action="toggle-step" data-goal="${e(goal.id)}" data-id="${e(step.id)}" type="button" aria-label="Mark “${e(step.title)}” done"></button>
+        <span class="ac-title">${e(step.title)}${step.due ? ` <small class="${step.due < today ? "late" : ""}">${step.due < today ? "overdue · " : ""}${e(formatDate(step.due).replace(/, \d{4}$/, ""))}</small>` : step.quarter ? ` <small>${e(step.quarter)}</small>` : ""}</span>
+      </div>`).join("");
+    const more = open.length > limit ? `<button class="ac-more" data-action="open-goal" data-id="${e(goal.id)}" type="button">+ ${open.length - limit} more</button>` : "";
+    const doneLine = done.length ? `<span class="ac-done">✓ ${done.length} done</span>` : "";
+    if (!steps.length) return `<div class="ac-list ${compact ? "compact" : ""}"><p class="ac-label">Action steps</p><p class="ac-empty">${goal.nextAction ? `Next: ${e(goal.nextAction)}` : "No action steps yet."}</p><button class="ac-add" data-action="add-step" data-goal="${e(goal.id)}" data-quarter="${currentQuarter()}" type="button">＋ Add action step</button></div>`;
+    return `<div class="ac-list ${compact ? "compact" : ""}"><p class="ac-label">Action steps</p>${rows || `<p class="ac-empty">All action steps done 🎉</p>`}<div class="ac-foot">${more}${doneLine}<button class="ac-add" data-action="add-step" data-goal="${e(goal.id)}" data-quarter="${currentQuarter()}" type="button">＋ Add</button></div></div>`;
+  }
+
   function goalCard(goal) {
     const meta = categoryMeta[goal.category] || { icon: "◎" };
     const complete = goalDone(goal);
@@ -1202,7 +1247,6 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
     const p = goalProgress(goal);
     const steps = goalSteps(goal);
     const doneSteps = steps.filter(step => step.done).length;
-    const nextStep = steps.filter(step => !step.done).sort((a, b) => String(a.due || "9").localeCompare(String(b.due || "9")))[0];
     return `
       <article class="goal-card ${complete ? "complete" : ""} status-${status}" id="goal-${e(goal.id)}">
         <div class="card-header">
@@ -1211,10 +1255,10 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
         </div>
         <h3 class="click-row" data-action="open-goal" data-id="${e(goal.id)}">${e(goal.title)}</h3>
         ${goal.why ? `<p>${e(goal.why)}</p>` : ""}
-        <div class="goal-meta"><span class="date-chip">Due ${e(formatDate(goal.deadline))}</span>${steps.length ? `<span class="soft-chip">${doneSteps}/${steps.length} steps</span>` : ""}${goal.measure ? `<span class="soft-chip">${e(goal.measure)}</span>` : ""}</div>
+        <div class="goal-meta"><span class="date-chip">Due ${e(formatDate(goal.deadline))}</span>${steps.length ? `<span class="soft-chip">${doneSteps}/${steps.length} action steps</span>` : ""}${goal.measure ? `<span class="soft-chip">${e(goal.measure)}</span>` : ""}</div>
         <div class="goal-progress-row"><div>${progressBar(p)}</div><strong>${p}%</strong></div>
-        <div class="goal-quarters">${QUARTERS.map(q => { const st = quarterStats(goal, q); return `<span class="${st.total ? (st.done === st.total ? "full" : "has") : ""} ${q === currentQuarter() ? "now" : ""}" title="${q}: ${st.done}/${st.total} steps">${q}${st.total ? ` ${st.done}/${st.total}` : ""}</span>`; }).join("")}</div>
-        ${nextStep || goal.nextAction ? `<div class="goal-next"><span>${nextStep ? "Next step" : "Next best step"}</span>${e(nextStep ? nextStep.title : goal.nextAction)}</div>` : `<div class="goal-next"><span>Get started</span>Open this goal and add its first step.</div>`}
+        <div class="goal-quarters">${QUARTERS.map(q => { const st = quarterStats(goal, q); return `<span class="${st.total ? (st.done === st.total ? "full" : "has") : ""} ${q === currentQuarter() ? "now" : ""}" title="${q}: ${st.done}/${st.total} action steps">${q}${st.total ? ` ${st.done}/${st.total}` : ""}</span>`; }).join("")}</div>
+        ${actionChecklist(goal, 5)}
         <div class="goal-actions">
           <button class="icon-text-button" data-action="open-goal" data-id="${e(goal.id)}" type="button">Open</button>
           <button class="icon-text-button" data-action="edit-goal" data-id="${e(goal.id)}" type="button">Edit</button>
@@ -1297,10 +1341,159 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
   }
 
   function renderDayPage() {
+    const toggle = `<div class="calendar-view-toggle today-toggle" role="group" aria-label="Day or week">${[["day", "Day"], ["week", "Week"]].map(([k, l]) => `<button class="calendar-view-button ${todayMode === k ? "active" : ""}" data-action="today-mode" data-mode="${k}" type="button" aria-pressed="${todayMode === k}">${l}</button>`).join("")}</div>`;
+    const week = todayMode === "week";
     return `
       <section class="page">
-        ${pageIntro("ONE DAY AT A TIME", "Today ☀", "Your priorities, to-dos and reflection, with everything else in Mina HQ that lands on this day.", `<button class="btn btn-primary" data-action="add-event-on-date" data-date="${e(dayKey || toDateKey(new Date()))}" type="button">＋ Add event</button>`)}
-        ${renderDayBody("today")}
+        ${pageIntro(week ? "ONE WEEK AT A TIME" : "ONE DAY AT A TIME", week ? "This week ☀" : "Today ☀", week ? "Your weekly priorities, to-dos and review, with every day of the week laid out." : "Your priorities and to-dos, with everything else in Mina HQ that lands on this day.", `<div class="inline-actions">${toggle}<button class="btn btn-primary" data-action="add-event-on-date" data-date="${e(dayKey || toDateKey(new Date()))}" type="button">＋ Add event</button></div>`)}
+        ${week ? renderWeekBody("today") : renderDayBody("today")}
+      </section>`;
+  }
+
+  // ---------- Weekly view ----------
+  function mondayOf(key) { return shiftKey(key, -weekdayIndexMon(key)); }
+  function weekRecord(key, create = false) {
+    if (!state.weeks) state.weeks = {};
+    const blank = () => ({ top3: ["", "", ""], top3done: [false, false, false], todos: [], wins: "", lessons: "", next: "" });
+    if (!state.weeks[key] && create) state.weeks[key] = blank();
+    const rec = state.weeks[key] || blank();
+    rec.top3 = rec.top3 || ["", "", ""]; rec.top3done = rec.top3done || [false, false, false]; rec.todos = rec.todos || [];
+    return rec;
+  }
+  // Everything in HQ that lands on one day (shared by Week, Dashboard and the widget/notification snapshot).
+  function collectDay(key, todayKey = toDateKey(new Date())) {
+    const events = getCalendarEvents().filter(ev => ev.occurrenceDate === key && ["custom", "synced", undefined].includes(ev.source));
+    const deadlines = state.goals.filter(goal => goal.deadline === key && !goalDone(goal));
+    const steps = [];
+    state.goals.forEach(goal => goalSteps(goal).forEach(step => {
+      if (step.due === key || (key === todayKey && step.due && step.due < key && !step.done)) steps.push({ goal, step, late: step.due < key });
+    }));
+    const content = contentPosts();
+    const posts = content ? content.filter(p => p.date === key) : [];
+    const orders = ordersDueOn(key) || [];
+    const bills = moneyOnDate(key);
+    const rec = state.days?.[key];
+    return { key, events, deadlines, steps, posts, orders, bills: bills || [], day: rec ? dayRecord(key) : null };
+  }
+  function weekRange(start) { return Array.from({ length: 7 }, (_, i) => shiftKey(start, i)); }
+  function shortDay(key) { return parseDateKey(key).toLocaleDateString("en-US", { weekday: "short" }); }
+  function weekLabel(start) {
+    const end = shiftKey(start, 6);
+    const a = parseDateKey(start), b = parseDateKey(end);
+    const mon = d => MONTHS[d.getMonth()].slice(0, 3);
+    if (a.getFullYear() !== b.getFullYear()) return `${mon(a)} ${a.getDate()}, ${a.getFullYear()} – ${mon(b)} ${b.getDate()}, ${b.getFullYear()}`;
+    return a.getMonth() === b.getMonth() ? `${mon(a)} ${a.getDate()} – ${b.getDate()}, ${b.getFullYear()}` : `${mon(a)} ${a.getDate()} – ${mon(b)} ${b.getDate()}, ${b.getFullYear()}`;
+  }
+
+  function renderWeekBody(where = "today") {
+    const todayKey = toDateKey(new Date());
+    if (!weekKey) weekKey = mondayOf(dayKey || todayKey);
+    const start = weekKey;
+    const days = weekRange(start);
+    const rec = weekRecord(start);
+    loadEndo();
+    const thisWeek = start === mondayOf(todayKey);
+
+    const cols = days.map(key => {
+      const d = collectDay(key, todayKey);
+      const rows = [];
+      d.events.forEach(ev => rows.push(ev.source === "synced"
+        ? `<div class="wk-item" data-action="synced-info" data-id="${e(ev.id)}"><i style="background:${e(ev.color)}"></i><span>${ev.time ? `<b>${e(formatEventTime(ev.time))}</b> ` : ""}${e(ev.title)}</span></div>`
+        : `<div class="wk-item" data-action="edit-event" data-id="${e(ev.id)}"><i class="cat-${categoryClass(ev.category)}"></i><span>${ev.time ? `<b>${e(formatEventTime(ev.time))}</b> ` : ""}${e(ev.title)}</span></div>`));
+      d.deadlines.forEach(goal => rows.push(`<div class="wk-item" data-action="open-goal" data-id="${e(goal.id)}"><em>🏁</em><span>${e(goal.title)}</span></div>`));
+      d.steps.filter(x => !x.late).forEach(({ goal, step }) => rows.push(`<div class="wk-item ${step.done ? "done" : ""}"><button class="milestone-check sm ${step.done ? "checked" : ""}" data-action="toggle-step" data-goal="${e(goal.id)}" data-id="${e(step.id)}" type="button" aria-label="Toggle action step">${step.done ? "✓" : ""}</button><span class="click-row" data-action="open-goal" data-id="${e(goal.id)}">${e(step.title)}</span></div>`));
+      d.bills.forEach(r => rows.push(`<div class="wk-item ${r.done ? "done" : ""}" data-route="money"><em>${r.kind === "income" ? "＋" : r.kind === "transfer" ? "⇄" : "◈"}</em><span>${e(r.name)}</span></div>`));
+      d.orders.forEach(o => rows.push(`<div class="wk-item ${o.status === "Done" || o.status === "Shipped" ? "done" : ""}" data-route="business"><em>🧾</em><span>${e(o.item || "Order")}${o.client ? ` · ${e(o.client)}` : ""}</span></div>`));
+      d.posts.forEach(p => rows.push(`<a class="wk-item ${p.status === "Posted" ? "done" : ""}" href="${e(p.href)}"><em>${p.icon}</em><span>${e(p.title)}</span></a>`));
+      const endo = endoOnDate(key);
+      (endo || []).filter(x => !x.href.includes("#marketing")).forEach(x => rows.push(`<a class="wk-item ${x.done ? "done" : ""}" href="${e(x.href)}"><em>${x.icon}</em><span>${e(x.title)}</span></a>`));
+      const dr = d.day;
+      const dayTasks = dr ? dr.todos.length + dr.top3.filter(Boolean).length : 0;
+      const dayDone = dr ? dr.todos.filter(t => t.done).length + dr.top3done.filter((x, i) => x && dr.top3[i]).length : 0;
+      return `
+        <div class="wk-col ${key === todayKey ? "is-today" : ""} ${key < todayKey ? "is-past" : ""}">
+          <button class="wk-head" data-action="week-open-day" data-date="${e(key)}" data-where="${e(where)}" type="button"><span>${e(shortDay(key))}</span><strong>${parseDateKey(key).getDate()}</strong></button>
+          ${dayTasks ? `<button class="wk-daytasks" data-action="week-open-day" data-date="${e(key)}" data-where="${e(where)}" type="button">☐ ${dayDone}/${dayTasks} day to-dos</button>` : ""}
+          <div class="wk-items">${rows.join("") || `<p class="wk-empty">Open</p>`}</div>
+          <button class="wk-add" data-action="add-event-on-date" data-date="${e(key)}" type="button" aria-label="Add event on ${e(longDate(key))}">＋</button>
+        </div>`;
+    }).join("");
+
+    const top3 = [0, 1, 2].map(i => `
+      <div class="day-pri ${rec.top3done[i] ? "done" : ""}">
+        <span class="day-pri-num">${i + 1}</span>
+        <button class="milestone-check ${rec.top3done[i] ? "checked" : ""}" data-action="week-top3-toggle" data-i="${i}" type="button" aria-label="Mark weekly priority ${i + 1} done" ${rec.top3[i] ? "" : "disabled"}>${rec.top3done[i] ? "✓" : ""}</button>
+        <input class="text-control day-pri-input" data-week-top3="${i}" value="${e(rec.top3[i] || "")}" placeholder="${["The one thing that would make this week a win", "Second priority", "Third priority"][i]}" />
+      </div>`).join("");
+    const todos = rec.todos.map(t => `
+      <div class="step-item ${t.done ? "done" : ""}">
+        <button class="milestone-check ${t.done ? "checked" : ""}" data-action="week-todo-toggle" data-id="${e(t.id)}" type="button" aria-label="${t.done ? "Mark not done" : "Mark done"}">${t.done ? "✓" : ""}</button>
+        <div class="step-copy"><strong>${e(t.title)}</strong>${t.from ? `<span>Moved from last week</span>` : ""}</div>
+        ${t.done ? "" : `<button class="icon-text-button" data-action="week-todo-next" data-id="${e(t.id)}" type="button" title="Move to next week">→ Next week</button>`}
+        <button class="icon-text-button" data-action="week-todo-delete" data-id="${e(t.id)}" type="button" aria-label="Delete">✕</button>
+      </div>`).join("");
+    const prev = state.weeks?.[shiftKey(start, -7)];
+    const carry = prev ? (prev.todos || []).filter(t => !t.done).length + (prev.top3 || []).filter((t, i) => t && !(prev.top3done || [])[i]).length : 0;
+    const q = quarterOfDate(shiftKey(start, 3)) || currentQuarter();
+    const openSteps = [];
+    state.goals.forEach(goal => { if (goalDone(goal)) return; goalSteps(goal).forEach(step => { if (!step.done && !step.due && stepQuarter(step) === q) openSteps.push({ goal, step }); }); });
+    const overdue = [];
+    if (thisWeek) state.goals.forEach(goal => goalSteps(goal).forEach(step => { if (!step.done && step.due && step.due < start) overdue.push({ goal, step }); }));
+    const stepRow = ({ goal, step }, late = false) => `<div class="step-item"><button class="milestone-check" data-action="toggle-step" data-goal="${e(goal.id)}" data-id="${e(step.id)}" type="button" aria-label="Mark action step done"></button><div class="step-copy click-row" data-action="open-goal" data-id="${e(goal.id)}"><strong>${e(step.title)}</strong><span>${late ? `<span class="late">Overdue · was due ${e(formatDate(step.due).replace(/, \d{4}$/, ""))}</span> · ` : ""}${e(goal.title)}</span></div></div>`;
+    const doneCount = rec.todos.filter(t => t.done).length + rec.top3done.filter((d, i) => d && rec.top3[i]).length;
+    const totalCount = rec.todos.length + rec.top3.filter(Boolean).length;
+
+    return `
+      <section class="day-head content-card">
+        <button class="calendar-nav-button" data-action="week-shift" data-n="-7" type="button" aria-label="Previous week">‹</button>
+        <div class="day-head-title"><p class="section-kicker">${thisWeek ? "THIS WEEK" : start === mondayOf(shiftKey(todayKey, 7)) ? "NEXT WEEK" : start === mondayOf(shiftKey(todayKey, -7)) ? "LAST WEEK" : "WEEK VIEW"}</p><h3>${e(weekLabel(start))}</h3></div>
+        <button class="calendar-nav-button" data-action="week-shift" data-n="7" type="button" aria-label="Next week">›</button>
+        <div class="day-head-tools">${thisWeek ? "" : `<button class="btn btn-soft btn-small" data-action="week-this" type="button">This week</button>`}<span class="soft-chip">${doneCount}/${totalCount} done</span></div>
+      </section>
+      <div class="wk-grid" role="list">${cols}</div>
+      <div class="two-col wk-lower">
+        <div class="day-main">
+          <section class="content-card">
+            <div class="card-header"><div><p class="section-kicker">WEEKLY TOP 3</p><h3 class="card-title">This week's priorities</h3></div></div>
+            <div class="day-pris">${top3}</div>
+          </section>
+          <section class="content-card">
+            <div class="card-header"><div><p class="section-kicker">WEEKLY TO-DO</p><h3 class="card-title">For sometime this week</h3></div><span class="soft-chip">${rec.todos.filter(t => t.done).length}/${rec.todos.length}</span></div>
+            ${carry ? `<button class="btn btn-soft btn-small day-carry" data-action="week-carry" type="button">↪ Bring over ${carry} unfinished from last week</button>` : ""}
+            <div class="step-list">${todos || `<p class="day-empty">No weekly to-dos yet.</p>`}</div>
+            <form class="day-add" data-week-add><input class="text-control" name="todo" placeholder="Add a weekly to-do and press Enter" autocomplete="off" /><button class="btn btn-primary btn-small" type="submit">Add</button></form>
+          </section>
+        </div>
+        <div class="day-main">
+          <section class="content-card">
+            <div class="card-header"><div><p class="section-kicker">${e(q)} · OPEN ACTION STEPS</p><h3 class="card-title">No due date yet</h3></div><span class="soft-chip">${openSteps.length}</span></div>
+            <div class="step-list">${overdue.map(x => stepRow(x, true)).join("")}${openSteps.slice(0, 8).map(x => stepRow(x)).join("") || (overdue.length ? "" : `<p class="day-empty">Nothing undated for ${e(q)}.</p>`)}</div>
+            ${openSteps.length > 8 ? `<button class="icon-text-button" data-route="goals" type="button">+ ${openSteps.length - 8} more in Goals</button>` : ""}
+          </section>
+          <section class="content-card">
+            <div class="card-header"><div><p class="section-kicker">WEEKLY REVIEW</p><h3 class="card-title">Look back, then look ahead</h3></div></div>
+            ${[["wins", "Wins", "What went well this week, big or small?"], ["lessons", "Lessons", "What did you learn or what would you change?"], ["next", "Next week's focus", "What matters most next week?"]].map(([k, l, ph]) => `<div class="reset-field"><label for="week-${k}">${l}</label><textarea id="week-${k}" data-week-field="${k}" placeholder="${ph}">${e(rec[k] || "")}</textarea></div>`).join("")}
+          </section>
+        </div>
+      </div>`;
+  }
+
+  function dashboardWeekCard() {
+    const todayKey = toDateKey(new Date());
+    const start = mondayOf(todayKey);
+    const rec = weekRecord(start);
+    const strip = weekRange(start).map(key => {
+      const d = collectDay(key, todayKey);
+      const n = d.events.length + d.steps.filter(x => !x.late && !x.step.done).length + d.orders.length + d.posts.filter(p => p.status !== "Posted").length + d.deadlines.length;
+      const first = d.events.find(ev => ev.time) || d.events[0];
+      return `<button class="dw-day ${key === todayKey ? "is-today" : ""} ${key < todayKey ? "is-past" : ""}" data-action="week-open-day" data-date="${e(key)}" data-where="today" type="button"><span>${e(shortDay(key))}</span><strong>${parseDateKey(key).getDate()}</strong><small>${n ? `${n} item${n === 1 ? "" : "s"}` : "—"}</small>${first ? `<em>${first.time ? e(formatEventTime(first.time)) + " " : ""}${e(first.title)}</em>` : ""}</button>`;
+    }).join("");
+    const pris = rec.top3.map((t, i) => t ? `<li class="${rec.top3done[i] ? "done" : ""}">${rec.top3done[i] ? "✓" : "○"} ${e(t)}</li>` : "").join("");
+    return `
+      <section class="content-card dash-week">
+        <div class="card-header"><div><p class="section-kicker">THIS WEEK</p><h3 class="card-title">${e(weekLabel(start))}</h3></div><button class="btn btn-secondary btn-small" data-action="open-week" type="button">Open week</button></div>
+        <div class="dw-strip">${strip}</div>
+        ${pris ? `<ul class="dw-pris">${pris}</ul>` : `<p class="day-empty" style="margin-top:10px">No weekly Top 3 yet. <button class="link-button" data-action="open-week" type="button">Set them</button></p>`}
       </section>`;
   }
 
@@ -1332,7 +1525,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
     const moods = ["😞", "😕", "😐", "🙂", "😄"];
 
     // right column: from HQ
-    const events = getCalendarEvents().filter(ev => ev.occurrenceDate === key && ["custom", undefined].includes(ev.source) );
+    const events = getCalendarEvents().filter(ev => ev.occurrenceDate === key && ["custom", "synced", undefined].includes(ev.source) );
     const deadlines = state.goals.filter(goal => goal.deadline === key);
     const stepsDue = [];
     state.goals.forEach(goal => goalSteps(goal).forEach(step => {
@@ -1348,11 +1541,11 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
 
     const block = (title, icon, inner, extra = "") => `<div class="day-src"><h4>${icon} ${title}${extra}</h4>${inner}</div>`;
     const hq = [
-      block("Calendar", "▦", events.length ? events.map(ev => `<div class="day-row click-row" data-action="edit-event" data-id="${e(ev.id)}"><span class="event-dot cat-${categoryClass(ev.category)}"></span><div><b>${e(ev.title)}</b><small>${ev.time ? e(formatEventTime(ev.time)) + " · " : ""}${e(ev.category)}</small></div></div>`).join("") : `<p class="day-empty">No events.</p>`, ` <button class="icon-text-button" data-action="add-event-on-date" data-date="${e(key)}" type="button">＋ Add</button>`),
+      block("Calendar", "▦", events.length ? events.map(ev => ev.source === "synced" ? `<div class="day-row click-row" data-action="synced-info" data-id="${e(ev.id)}"><span class="event-dot" style="background:${e(ev.color)}"></span><div><b>${e(ev.title)}</b><small>${ev.time ? e(formatEventTime(ev.time)) + (ev.endTime ? "–" + e(formatEventTime(ev.endTime)) : "") + " · " : "All day · "}${e(ev.calName)}</small></div></div>` : `<div class="day-row click-row" data-action="edit-event" data-id="${e(ev.id)}"><span class="event-dot cat-${categoryClass(ev.category)}"></span><div><b>${e(ev.title)}</b><small>${ev.time ? e(formatEventTime(ev.time)) + " · " : ""}${e(ev.category)}</small></div></div>`).join("") : `<p class="day-empty">No events.</p>`, ` <button class="icon-text-button" data-action="add-event-on-date" data-date="${e(key)}" type="button">＋ Add</button>`),
       block("Goals", "◎", (deadlines.length || stepsDue.length) ? [
         ...deadlines.map(goal => `<div class="day-row click-row" data-action="open-goal" data-id="${e(goal.id)}"><span>🏁</span><div><b>${e(goal.title)}</b><small>Goal deadline · ${goalProgress(goal)}%</small></div></div>`),
-        ...stepsDue.map(({ goal, step, late }) => `<div class="day-row ${step.done ? "done" : ""}"><button class="milestone-check ${step.done ? "checked" : ""}" data-action="toggle-step" data-goal="${e(goal.id)}" data-id="${e(step.id)}" type="button" aria-label="Toggle step">${step.done ? "✓" : ""}</button><div class="click-row" data-action="open-goal" data-id="${e(goal.id)}"><b>${e(step.title)}</b><small>${late ? `<span class="late">Overdue · was due ${e(formatDate(step.due).replace(/, \d{4}$/, ""))}</span> · ` : ""}${e(goal.title)}</small></div></div>`)
-      ].join("") : `<p class="day-empty">No goal steps due.</p>`),
+        ...stepsDue.map(({ goal, step, late }) => `<div class="day-row ${step.done ? "done" : ""}"><button class="milestone-check ${step.done ? "checked" : ""}" data-action="toggle-step" data-goal="${e(goal.id)}" data-id="${e(step.id)}" type="button" aria-label="Toggle action step">${step.done ? "✓" : ""}</button><div class="click-row" data-action="open-goal" data-id="${e(goal.id)}"><b>${e(step.title)}</b><small>${late ? `<span class="late">Overdue · was due ${e(formatDate(step.due).replace(/, \d{4}$/, ""))}</span> · ` : ""}${e(goal.title)}</small></div></div>`)
+      ].join("") : `<p class="day-empty">No action steps due.</p>`),
       block("Money", "◈", moneyRows === null ? `<p class="day-empty">Set your balances in Money to see bills and moves here.</p>` : moneyRows.length ? moneyRows.map(r => `<div class="day-row ${r.done ? "done" : ""}">${r.manual ? `<input type="checkbox" class="day-money-check" data-maction="done" data-key="${e(r.key)}" ${r.done ? "checked" : ""} aria-label="Mark ${e(r.name)} done" />` : `<span>${r.kind === "income" ? "＋" : r.kind === "transfer" ? "⇄" : "−"}</span>`}<div><b>${e(r.name)}</b><small>${e(r.label)}${r.manual ? " · your move" : ""}</small></div><strong class="day-amt ${r.kind === "income" ? "in" : ""}">${e(r.amountText)}</strong></div>`).join("") : `<p class="day-empty">Nothing scheduled.</p>`, ` <button class="icon-text-button" data-route="money" type="button">Open</button>`),
       block("Content", "✎", dayContent === null ? `<p class="day-empty">Loading…</p>` : dayContent.length ? dayContent.map(p => `<div class="day-row ${p.status === "Posted" ? "done" : ""}"><span>${p.icon}</span><a class="click-row" href="${e(p.href)}" style="flex:1;min-width:0;display:grid;color:inherit;text-decoration:none"><b>${e(p.title)}</b><small>${e(p.brandName)}${p.time ? " · " + e(formatEventTime(p.time)) : ""} · ${e(p.status)}</small></a>${p.status === "Posted" ? `<span class="soft-chip">Posted</span>` : `<button class="icon-text-button" data-action="content-posted" data-id="${e(p.id)}" type="button">Mark posted</button>`}</div>`).join("") : `<p class="day-empty">No posts scheduled.</p>`, ` <a class="icon-text-button" href="content.html">Open</a>`),
       dayOrders && dayOrders.length ? block("Made by Mina orders", "◆", dayOrders.map(o => `<div class="day-row ${o.status === "Done" || o.status === "Shipped" ? "done" : ""}"><span>🧾</span><div class="click-row" data-route="business"><b>${e(o.item || "Order")}</b><small>${e(o.client || "")}${o.client ? " · " : ""}${e(o.status || "Pending")}</small></div></div>`).join("")) : "",
@@ -1379,16 +1572,6 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
             <div class="step-list">${todos || `<p class="day-empty">No to-dos yet.</p>`}</div>
             <form class="day-add" data-day-add><input class="text-control" name="todo" placeholder="Add a to-do and press Enter" autocomplete="off" /><button class="btn btn-primary btn-small" type="submit">Add</button></form>
           </section>
-          <section class="content-card">
-            <div class="card-header"><div><p class="section-kicker">CHECK-IN</p><h3 class="card-title">Notes & reflection</h3></div></div>
-            <div class="day-scale"><span>Mood</span>${moods.map((m, i) => `<button class="day-scale-btn ${rec.mood === i + 1 ? "on" : ""}" data-action="day-scale" data-k="mood" data-v="${i + 1}" type="button" aria-label="Mood ${i + 1} of 5">${m}</button>`).join("")}</div>
-            <div class="day-scale"><span>Energy</span>${[1, 2, 3, 4, 5].map(v => `<button class="day-scale-btn num ${rec.energy === v ? "on" : ""}" data-action="day-scale" data-k="energy" data-v="${v}" type="button" aria-label="Energy ${v} of 5">${v}</button>`).join("")}</div>
-            ${[["notes", "Notes", "Anything on your mind, ideas, reminders…"], ["gratitude", "Grateful for", "One to three things"], ["win", "Today's win", "Big or small, it counts"], ["tomorrow", "Tomorrow's focus", "What should tomorrow-you start with?"]].map(([k, l, ph]) => `<div class="reset-field"><label for="day-${k}">${l}</label><textarea id="day-${k}" data-day-field="${k}" placeholder="${ph}">${e(rec[k] || "")}</textarea></div>`).join("")}
-          </section>
-          <section class="content-card">
-            <div class="card-header"><div><p class="section-kicker">APPLE PENCIL</p><h3 class="card-title">Handwritten page</h3></div></div>
-            ${inkBlock("day:" + key, { height: 900, notesTarget: true })}
-          </section>
         </div>
         <aside class="day-side content-card">
           <div class="card-header"><div><p class="section-kicker">FROM YOUR HQ</p><h3 class="card-title">Also on this day</h3></div></div>
@@ -1398,15 +1581,16 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
   }
 
   function renderCalendar() {
-    const filters = ["All", ...EVENT_CATEGORIES].map(category => `<option value="${e(category)}" ${calendarFilter === category ? "selected" : ""}>${e(category === "All" ? "All life areas" : category)}</option>`).join("");
+    const filters = ["All", ...EVENT_CATEGORIES, ...((state.calendars || []).length ? ["Synced"] : [])].map(category => `<option value="${e(category)}" ${calendarFilter === category ? "selected" : ""}>${e(category === "All" ? "All life areas" : category === "Synced" ? "Synced calendars only" : category)}</option>`).join("");
     const viewButtons = [
       ["day", "Day"],
+      ["week", "Week"],
       ["month", "Month"],
       ["year", "Year"],
       ["agenda", "Agenda"]
     ].map(([view, label]) => `<button class="calendar-view-button ${calendarView === view ? "active" : ""}" data-action="calendar-view" data-view="${view}" type="button" aria-pressed="${calendarView === view}">${label}</button>`).join("");
     const legend = EVENT_CATEGORIES.map(category => `<span class="calendar-legend-item"><span class="event-dot cat-${categoryClass(category)}"></span>${e(category)}</span>`).join("");
-    const body = calendarView === "day" ? renderDayBody("calendar") : calendarView === "year" ? renderYearCalendar() : calendarView === "agenda" ? renderAgendaCalendar(calendarAgendaDate) : renderMonthCalendar();
+    const body = calendarView === "day" ? renderDayBody("calendar") : calendarView === "week" ? renderWeekBody("calendar") : calendarView === "year" ? renderYearCalendar() : calendarView === "agenda" ? renderAgendaCalendar(calendarAgendaDate) : renderMonthCalendar();
 
     return `
       <section class="page">
@@ -1415,9 +1599,10 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
           <div class="calendar-view-switch" aria-label="Calendar view">${viewButtons}</div>
           <label class="calendar-filter"><span>Show</span><select id="calendar-filter" class="select-control">${filters}</select></label>
         </div>
+        ${calendarToggles()}
         ${body}
         <div class="calendar-legend" aria-label="Calendar color legend">${legend}</div>
-        <p class="privacy-note" style="margin-top:14px"><strong>How it works:</strong> Goal deadlines appear automatically. Events you add sync to your private Mina HQ database.</p>
+        <p class="privacy-note" style="margin-top:14px"><strong>How it works:</strong> Goal deadlines appear automatically. Events you add sync to your private Mina HQ database. Google, iCloud and Outlook events show read-only; connect them in <button class="link-button" data-route="settings" type="button">Settings</button>.</p>
       </section>`;
   }
 
@@ -1460,6 +1645,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
   }
 
   function calendarEventChip(event) {
+    if (event.source === "synced") return `<button class="calendar-event-chip synced" style="--cal:${e(event.color)}" data-action="synced-info" data-id="${e(event.id)}" type="button" title="${e(event.title)} · ${e(event.calName)}">${event.time ? `<span>${e(formatEventTime(event.time))}</span>` : ""}${e(event.title)}</button>`;
     if (event.source === "content" || event.source === "endochat") return `<a class="calendar-event-chip cat-content ${event.completed ? "is-complete" : ""}" href="${e(event.href)}" title="${e(event.title)} · ${e(event.notes)}">${event.time ? `<span>${e(formatEventTime(event.time))}</span>` : ""}${e(event.title)}</a>`;
     const action = event.source === "goal" ? "open-goal-from-calendar" : "edit-event";
     const idAttribute = event.source === "goal" ? `data-goal-id="${e(event.goalId)}"` : `data-id="${e(event.id)}"`;
@@ -1480,7 +1666,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
         }
         const dateKey = `${calendarYear}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
         const dayEvents = events.filter(event => event.occurrenceDate === dateKey);
-        const dots = dayEvents.slice(0, 3).map(event => `<span class="mini-dot cat-${categoryClass(event.category)}"></span>`).join("");
+        const dots = dayEvents.slice(0, 3).map(event => event.source === "synced" ? `<span class="mini-dot" style="background:${e(event.color)}"></span>` : `<span class="mini-dot cat-${categoryClass(event.category)}"></span>`).join("");
         days.push(`<button class="mini-day ${dayEvents.length ? "has-events" : ""}" data-action="open-calendar-day" data-date="${dateKey}" type="button" aria-label="${e(formatDate(dateKey))}${dayEvents.length ? `, ${dayEvents.length} events` : ""}"><span>${day}</span><i>${dots}</i></button>`);
       }
       return `
@@ -1513,9 +1699,9 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
         return `
           <article class="agenda-item">
             <div class="agenda-date"><strong>${parseDateKey(event.occurrenceDate).getDate()}</strong><span>${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][parseDateKey(event.occurrenceDate).getDay()]}</span></div>
-            <span class="agenda-color cat-${categoryClass(event.category)}"></span>
-            <div class="agenda-copy"><div class="status-row"><span class="category-chip">${e(event.category)}</span>${event.source === "goal" ? `<span class="soft-chip">Goal deadline</span>` : event.recurrence && event.recurrence !== "none" ? `<span class="soft-chip">Repeats ${e(event.recurrence)}</span>` : ""}</div><h4>${e(event.title)}</h4><p>${event.time ? `${e(formatEventTime(event.time))}${event.notes ? " · " : ""}` : ""}${e(event.notes || "")}</p></div>
-            <div class="agenda-actions">${event.source === "content" || event.source === "endochat" ? `<a class="icon-text-button" href="${e(event.href)}">Open</a>` : `<button class="icon-text-button" data-action="${action}" ${idAttribute} type="button">${event.source === "goal" ? "Open goal" : "Edit"}</button>`}${event.source === "custom" ? `<button class="icon-text-button" data-action="delete-event" data-id="${e(event.id)}" type="button">Delete</button>` : ""}</div>
+            <span class="agenda-color cat-${categoryClass(event.category)}" ${event.source === "synced" ? `style="background:${e(event.color)}"` : ""}></span>
+            <div class="agenda-copy"><div class="status-row"><span class="category-chip">${e(event.source === "synced" ? event.calName : event.category)}</span>${event.source === "goal" ? `<span class="soft-chip">Goal deadline</span>` : event.recurrence && event.recurrence !== "none" ? `<span class="soft-chip">Repeats ${e(event.recurrence)}</span>` : ""}</div><h4>${e(event.title)}</h4><p>${event.time ? `${e(formatEventTime(event.time))}${event.endTime ? `–${e(formatEventTime(event.endTime))}` : ""}${event.notes ? " · " : ""}` : event.source === "synced" ? "All day · " : ""}${e(event.notes || "")}</p></div>
+            <div class="agenda-actions">${event.source === "synced" ? `<span class="soft-chip">Synced</span>` : event.source === "content" || event.source === "endochat" ? `<a class="icon-text-button" href="${e(event.href)}">Open</a>` : `<button class="icon-text-button" data-action="${action}" ${idAttribute} type="button">${event.source === "goal" ? "Open goal" : "Edit"}</button>`}${event.source === "custom" ? `<button class="icon-text-button" data-action="delete-event" data-id="${e(event.id)}" type="button">Delete</button>` : ""}</div>
           </article>`;
       }).join("");
       return `<section class="agenda-month"><div class="agenda-month-title"><h3>${MONTHS[monthIndex]} ${monthYear}</h3><span>${monthEvents.length} ${monthEvents.length === 1 ? "item" : "items"}</span></div><div class="agenda-list">${items}</div></section>`;
@@ -1599,20 +1785,114 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
     }
   };
 
+  // ---- Editable presets: focus cards, milestones, quarterly priorities, page headings ----
+  function focusData(key) {
+    const base = focusConfig[key];
+    const saved = state.focusPages?.[key] || {};
+    return {
+      category: base.category,
+      kicker: saved.kicker ?? base.kicker,
+      title: saved.title ?? base.title,
+      subtitle: saved.subtitle ?? base.subtitle,
+      cards: Array.isArray(saved.cards) ? saved.cards : base.cards.map(([title, copy], i) => ({ id: `${key}-focus-${i}`, title, copy }))
+    };
+  }
+  function focusRecord(key) {
+    if (!state.focusPages) state.focusPages = {};
+    if (!state.focusPages[key]) {
+      const d = focusData(key);
+      state.focusPages[key] = { kicker: d.kicker, title: d.title, subtitle: d.subtitle, cards: d.cards.map(card => ({ ...card })) };
+    }
+    if (!Array.isArray(state.focusPages[key].cards)) state.focusPages[key].cards = focusData(key).cards.map(card => ({ ...card }));
+    return state.focusPages[key];
+  }
+  function editableList(path) {
+    const [kind, key] = String(path).split(":");
+    if (kind === "focus") return focusRecord(key).cards;
+    if (kind === "milestones") { if (!Array.isArray(state.milestones[key])) state.milestones[key] = []; return state.milestones[key]; }
+    if (kind === "quarters") { if (!Array.isArray(state.quarters[key])) state.quarters[key] = []; return state.quarters[key]; }
+    return [];
+  }
+  function listTools(path, item, index, length) {
+    const d = `data-list="${e(path)}" data-id="${e(item.id)}"`;
+    return `<span class="li-tools">
+      <button class="li-btn" data-action="li-up" ${d} type="button" aria-label="Move up" ${index === 0 ? "disabled" : ""}>↑</button>
+      <button class="li-btn" data-action="li-down" ${d} type="button" aria-label="Move down" ${index === length - 1 ? "disabled" : ""}>↓</button>
+      <button class="li-btn" data-action="li-edit" ${d} type="button" aria-label="Edit">✎</button>
+      <button class="li-btn" data-action="li-del" ${d} type="button" aria-label="Delete">✕</button>
+    </span>`;
+  }
+  function listItemModal(path, item = null) {
+    const isFocus = path.startsWith("focus:");
+    const isQuarter = path.startsWith("quarters:");
+    const noun = isFocus ? "focus card" : isQuarter ? "quarterly priority" : "milestone";
+    openModal({
+      title: item ? `Edit ${noun}` : `New ${noun}`,
+      kicker: isQuarter ? path.split(":")[1] : (focusConfig[path.split(":")[1]]?.category || "").toUpperCase(),
+      submitLabel: item ? "Save" : "Add",
+      fields: [
+        { name: "title", label: isFocus ? "Focus" : noun[0].toUpperCase() + noun.slice(1), value: item?.title || "", full: true },
+        ...(isFocus ? [{ name: "copy", label: "Description (optional)", type: "textarea", value: item?.copy || "", full: true, required: false }] : [])
+      ],
+      onSubmit: values => {
+        const title = (values.title || "").trim();
+        if (!title) return;
+        const list = editableList(path);
+        if (item) {
+          const target = list.find(x => x.id === item.id);
+          if (target) { target.title = title; if (isFocus) target.copy = (values.copy || "").trim(); }
+        } else {
+          list.push(isFocus ? { id: uid("focus"), title, copy: (values.copy || "").trim() } : { id: uid(isQuarter ? "qp" : "ms"), title, done: false });
+        }
+        saveData(item ? "Saved" : "Added");
+        closeModal();
+        render();
+      }
+    });
+  }
+  function focusHeadingModal(key) {
+    const d = focusData(key);
+    openModal({
+      title: "Edit page heading",
+      kicker: d.category.toUpperCase(),
+      submitLabel: "Save heading",
+      fields: [
+        { name: "kicker", label: "Small label", value: d.kicker, full: true, required: false },
+        { name: "title", label: "Title", value: d.title, full: true },
+        { name: "subtitle", label: "Subtitle", type: "textarea", value: d.subtitle, full: true, required: false }
+      ],
+      onSubmit: values => {
+        const rec = focusRecord(key);
+        rec.kicker = (values.kicker || "").trim();
+        rec.title = (values.title || "").trim() || d.title;
+        rec.subtitle = (values.subtitle || "").trim();
+        saveData("Heading saved");
+        closeModal();
+        render();
+      }
+    });
+  }
+
   function renderFocusPage(key, embedded = false) {
-    const config = focusConfig[key];
+    const config = focusData(key);
     const goals = state.goals.filter(goal => goal.category === config.category);
     const milestones = state.milestones[key] || [];
     const completedMilestones = milestones.filter(item => item.done).length;
-    const cards = config.cards.map(([title, copy], index) => `
-      <article class="focus-card"><p class="mini-label">Focus ${index + 1}</p><h3>${e(title)}</h3><p>${e(copy)}</p></article>`).join("");
-    const milestoneHtml = milestones.map(item => `
+    const fpath = `focus:${key}`, mpath = `milestones:${key}`;
+    const cards = config.cards.map((card, index) => `
+      <article class="focus-card editable"><div class="focus-card-top"><p class="mini-label">Focus ${index + 1}</p>${listTools(fpath, card, index, config.cards.length)}</div><h3>${e(card.title)}</h3>${card.copy ? `<p>${e(card.copy)}</p>` : ""}</article>`).join("")
+      + `<button class="focus-card focus-add" data-action="li-add" data-list="${e(fpath)}" type="button">＋ Add focus card</button>`;
+    const milestoneHtml = milestones.map((item, index) => `
       <article class="milestone-item">
         <button class="milestone-check ${item.done ? "checked" : ""}" data-action="toggle-milestone" data-section="${e(key)}" data-id="${e(item.id)}" type="button" aria-label="${item.done ? "Mark incomplete" : "Mark complete"}">${item.done ? "✓" : ""}</button>
-        <div><h4>${e(item.title)}</h4><p>${item.done ? "Completed" : "Ready when you are"}</p></div>
-      </article>`).join("");
+        <div style="flex:1;min-width:0"><h4>${e(item.title)}</h4><p>${item.done ? "Completed" : "Ready when you are"}</p></div>
+        ${listTools(mpath, item, index, milestones.length)}
+      </article>`).join("") + `<button class="btn btn-soft btn-small" data-action="li-add" data-list="${e(mpath)}" type="button" style="margin-top:10px">＋ Add milestone</button>`;
     const goalHtml = goals.map(goal => `
-      <article class="compact-item click-row" data-action="open-goal" data-id="${e(goal.id)}"><div class="next-icon">${categoryMeta[config.category]?.icon || "◎"}</div><div><h4>${e(goal.title)}</h4><p>${e(goal.nextAction)}</p></div><span class="date-chip">${goalProgress(goal)}%</span></article>`).join("");
+      <article class="focus-goal">
+        <div class="compact-item click-row" data-action="open-goal" data-id="${e(goal.id)}"><div class="next-icon">${categoryMeta[config.category]?.icon || "◎"}</div><div><h4>${e(goal.title)}</h4>${progressBar(goalProgress(goal))}</div><span class="date-chip">${goalProgress(goal)}%</span></div>
+        ${actionChecklist(goal, 4, true)}
+      </article>`).join("");
 
     if (embedded) return `
         <div class="focus-grid">${cards}</div>
@@ -1628,7 +1908,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
         </div>`;
     return `
       <section class="page">
-        ${pageIntro(config.kicker, config.title, config.subtitle, `<button class="btn btn-primary" data-action="add-goal" data-category="${e(config.category)}" type="button">＋ Add goal here</button>`)}
+        ${pageIntro(config.kicker, e(config.title), config.subtitle, `<div class="inline-actions"><button class="btn btn-secondary" data-action="edit-focus-heading" data-key="${e(key)}" type="button">✎ Edit heading</button><button class="btn btn-primary" data-action="add-goal" data-category="${e(config.category)}" type="button">＋ Add goal here</button></div>`)}
         <div class="focus-grid">${cards}</div>
         <div class="two-col" style="margin-top:18px">
           <section class="content-card">
@@ -1672,6 +1952,251 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
     return state.reflections.monthly[selectedMonth];
   }
 
+
+  // ---------- Connected calendars ----------
+  function calendarToggles() {
+    const cals = state.calendars || [];
+    if (!cals.length) return "";
+    return `<div class="cal-toggles" aria-label="Connected calendars">${cals.map(cal => {
+      const st = calendarStatus(cal.id);
+      return `<button class="cal-toggle ${cal.show === false ? "off" : ""}" style="--cal:${e(cal.color)}" data-action="cal-toggle" data-id="${e(cal.id)}" type="button" aria-pressed="${cal.show !== false}" title="${st.error ? "Couldn't load: " + e(st.error) : "Tap to show or hide"}"><i></i>${e(cal.name)}${st.error ? " ⚠" : ""}</button>`;
+    }).join("")}</div>`;
+  }
+  const COLOR_NAMES = ["Blue", "Rose", "Sage", "Orange", "Purple", "Teal", "Gold", "Olive"];
+  function calendarModal(cal = null) {
+    const used = (state.calendars || []).map(c => c.color);
+    const nextColor = CAL_COLORS.find(c => !used.includes(c)) || CAL_COLORS[0];
+    openModal({
+      title: cal ? "Edit calendar" : "Connect a calendar",
+      kicker: "READ-ONLY · GOOGLE, ICLOUD OR OUTLOOK",
+      submitLabel: cal ? "Save" : "Connect",
+      fields: [
+        { name: "name", label: "Name", value: cal?.name || "", full: true, placeholder: "e.g. Personal, Family, School" },
+        { name: "url", label: "Private calendar link (iCal / .ics / webcal)", value: cal?.url || "", full: true, placeholder: "https://… or webcal://…" },
+        { name: "color", label: "Color", type: "select", options: COLOR_NAMES, value: COLOR_NAMES[CAL_COLORS.indexOf(cal?.color || nextColor)] || COLOR_NAMES[0] },
+        { type: "note", label: "Keep this link private: anyone with it can see that calendar. It's stored only in your Mina HQ account. Steps for getting the link are in SETUP.md." }
+      ],
+      onSubmit: values => {
+        const url = normalizeUrl(values.url);
+        if (!/^https:\/\/\S+$/i.test(url)) { showToast("Paste the full link. It starts with https:// or webcal://"); return; }
+        const record = { id: cal?.id || uid("cal"), name: (values.name || "").trim() || "Calendar", url, color: CAL_COLORS[COLOR_NAMES.indexOf(values.color)] || nextColor, show: cal ? cal.show !== false : true };
+        if (!state.calendars) state.calendars = [];
+        if (cal) { if (cal.url !== url) forgetCalendar(cal.id); state.calendars = state.calendars.map(c => c.id === cal.id ? record : c); }
+        else state.calendars.push(record);
+        saveData(cal ? "Calendar saved" : "Calendar connected. Loading events…");
+        closeModal();
+        render();
+        refreshOne(record).then(() => { const st = calendarStatus(record.id); showToast(st.error ? `Couldn't load it: ${st.error}` : "Calendar events loaded"); render(); });
+      }
+    });
+  }
+  function settingsCalendarsCard() {
+    const cals = state.calendars || [];
+    const rows = cals.map(cal => {
+      const st = calendarStatus(cal.id);
+      const when = st.loading ? "Loading…" : st.error ? `⚠ ${e(st.error)}` : st.at ? `Updated ${e(new Date(st.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}` : "Not loaded yet";
+      return `<div class="cal-row"><span class="cal-swatch" style="background:${e(cal.color)}"></span><div class="cal-row-copy"><b>${e(cal.name)}</b><small class="${st.error ? "late" : ""}">${when}${cal.show === false ? " · hidden" : ""}</small></div>
+        <button class="icon-text-button" data-action="cal-toggle" data-id="${e(cal.id)}" type="button">${cal.show === false ? "Show" : "Hide"}</button>
+        <button class="icon-text-button" data-action="cal-refresh" data-id="${e(cal.id)}" type="button">Refresh</button>
+        <button class="icon-text-button" data-action="cal-edit" data-id="${e(cal.id)}" type="button">Edit</button>
+        <button class="icon-text-button" data-action="cal-remove" data-id="${e(cal.id)}" type="button">Remove</button></div>`;
+    }).join("");
+    return `
+      <section class="settings-card">
+        <h3>Connected calendars</h3><p>Show your Google, iCloud and Outlook calendars in Mina HQ. They're read-only here: add or change those events in their own apps. They refresh each time you open HQ.</p>
+        <div class="cal-list">${rows || `<p class="day-empty">No calendars connected yet.</p>`}</div>
+        <div class="button-row" style="margin-top:10px"><button class="btn btn-primary" data-action="cal-add" type="button">＋ Connect a calendar</button></div>
+      </section>`;
+  }
+
+  // ---------- Notifications ----------
+  function notifySettings() { return { ...NOTIFY_DEFAULTS, ...(state.settings.notify || {}) }; }
+  function enableThisDevice() {
+    if (!pushSupported()) {
+      showToast(isStandalone() ? "This device doesn't support notifications. iPhone and iPad need iOS 16.4 or newer." : "Open Mina HQ from its Home Screen icon first (Safari → Share → Add to Home Screen).");
+      return;
+    }
+    const permission = Notification.requestPermission();
+    showToast("Turning on notifications…");
+    enablePush(permission)
+      .then(() => { pushState = "on"; showToast("Notifications are on for this device"); pushNowSnapshot(true); render(); })
+      .catch(err => { showToast(err.message || "Couldn't turn on notifications"); deviceStatus().then(s => { pushState = s; render(); }); });
+  }
+  function settingsNotifyCard() {
+    const n = notifySettings();
+    if (!pushState) deviceStatus().then(s => { pushState = s; if (appOpen && currentRoute === "settings") render(); });
+    const statusText = {
+      on: "✓ On for this device",
+      off: "Off on this device",
+      denied: "Blocked. Turn on in iPhone/iPad Settings → Notifications → Mina HQ",
+      browser: "Open Mina HQ from your Home Screen icon to turn these on",
+      unsupported: "This device can't get web notifications (needs iOS 16.4+)"
+    }[pushState] || "Checking…";
+    const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const toggle = (key, label) => `<label class="ntf-toggle"><input type="checkbox" data-notify="${key}" ${n[key] ? "checked" : ""} /> <span>${label}</span></label>`;
+    return `
+      <section class="settings-card ntf-card">
+        <h3>Notifications</h3><p>Alerts on your iPhone and iPad, even when Mina HQ is closed. Turn them on once on each device, from the Mina HQ Home Screen icon.</p>
+        <div class="ntf-status"><span class="soft-chip">${e(statusText)}</span>
+          ${pushState === "on" ? `<button class="btn btn-soft btn-small" data-action="push-test" type="button">Send test notification</button><button class="btn btn-soft btn-small" data-action="push-disable" type="button">Turn off here</button>` : pushState === "denied" || pushState === "unsupported" ? "" : `<button class="btn btn-primary btn-small" data-action="push-enable" type="button">🔔 Enable on this device</button>`}
+        </div>
+        <div class="ntf-grid">
+          <div class="ntf-item">${toggle("morning", "Morning summary")}<input type="time" class="date-control" data-notify="morningTime" value="${e(n.morningTime)}" aria-label="Morning summary time" /></div>
+          <div class="ntf-item">${toggle("events", "Event reminders")}<select class="select-control" data-notify="eventLead" aria-label="How early">${[5, 10, 15, 30, 60, 120].map(m => `<option value="${m}" ${Number(n.eventLead) === m ? "selected" : ""}>${m < 60 ? m + " min" : m / 60 + " hr"} before</option>`).join("")}</select></div>
+          <div class="ntf-item">${toggle("due", "Due & overdue")}<input type="time" class="date-control" data-notify="dueTime" value="${e(n.dueTime)}" aria-label="Due reminder time" /></div>
+          <div class="ntf-item">${toggle("weekly", "Weekly review nudge")}<span class="ntf-pair"><select class="select-control" data-notify="weeklyDay" aria-label="Weekly review day">${days.map((d, i) => `<option value="${i}" ${Number(n.weeklyDay) === i ? "selected" : ""}>${d}</option>`).join("")}</select><input type="time" class="date-control" data-notify="weeklyTime" value="${e(n.weeklyTime)}" aria-label="Weekly review time" /></span></div>
+          <div class="ntf-item">${toggle("resets", "Monthly & quarterly reset (with satisfaction wheel)")}<small>1st of the month, at your morning time</small></div>
+        </div>
+        <p class="privacy-note" style="margin-top:12px"><strong>Good to know:</strong> Reminders are planned from what's in HQ the last time it was open on any device, for the next two weeks. Bills show by name only, never amounts. Timing can be a few minutes off.</p>
+      </section>`;
+  }
+
+  // ---------- Snapshot for widgets + notifications (hq_docs "hq-snapshot") ----------
+  let snapTimer = null;
+  let lastSnapSig = "";
+  function scheduleSnapshot() {
+    if (!appOpen) return;
+    clearTimeout(snapTimer);
+    snapTimer = setTimeout(() => pushNowSnapshot(false), 4000);
+  }
+  function atLocal(key, hhmm) {
+    const [h, m] = String(hhmm || "07:00").split(":").map(Number);
+    const d = parseDateKey(key); d.setHours(h || 0, m || 0, 0, 0); return d;
+  }
+  const short = (s, n = 60) => { s = String(s || ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+  function buildSnapshot() {
+    const now = new Date();
+    const todayKey = toDateKey(now);
+    const days = {};
+    const plan = [];
+    const n = notifySettings();
+    const overdueSteps = [];
+    state.goals.forEach(goal => goalSteps(goal).forEach(step => { if (!step.done && step.due && step.due < todayKey) overdueSteps.push({ t: step.title, goal: goal.title, due: step.due, id: goal.id }); }));
+    for (let i = 0; i < 15; i++) {
+      const key = shiftKey(todayKey, i);
+      const d = collectDay(key, todayKey);
+      const rec = d.day;
+      const day = {
+        top3: rec ? rec.top3.map((t, j) => t ? { t, done: Boolean(rec.top3done[j]) } : null).filter(Boolean) : [],
+        todos: rec ? rec.todos.map(t => ({ t: t.title, done: Boolean(t.done) })) : [],
+        events: d.events.map(ev => ({ t: ev.title, time: ev.time || "", end: ev.endTime || "", cal: ev.source === "synced" ? ev.calName : ev.category, color: ev.source === "synced" ? ev.color : "" })),
+        steps: d.steps.filter(x => !x.late).map(({ goal, step }) => ({ t: step.title, goal: goal.title, done: Boolean(step.done), id: goal.id })),
+        deadlines: d.deadlines.map(goal => ({ t: goal.title, p: goalProgress(goal) })),
+        orders: d.orders.map(o => ({ t: o.item || "Order", client: o.client || "", status: o.status || "Pending" })),
+        posts: d.posts.map(p => ({ t: p.title, brand: p.brandName, status: p.status, time: p.time || "" })),
+        bills: d.bills.filter(r => r.kind !== "income" && r.kind !== "transfer").map(r => ({ t: r.name, done: Boolean(r.done) }))
+      };
+      days[key] = day;
+
+      const openSteps = day.steps.filter(s => !s.done);
+      const openPosts = day.posts.filter(p => p.status !== "Posted");
+      const openOrders = day.orders.filter(o => o.status !== "Done" && o.status !== "Shipped");
+      const openBills = day.bills.filter(b => !b.done);
+      const late = i === 0 ? overdueSteps.length : 0;
+      if (n.morning) {
+        const parts = [];
+        if (day.top3.length) parts.push(`Top 3: ${day.top3.map(x => x.t).join(" · ")}`);
+        const timed = day.events.filter(ev => ev.time);
+        if (day.events.length) parts.push(`${day.events.length} event${day.events.length === 1 ? "" : "s"}${timed[0] ? ` (first: ${formatEventTime(timed[0].time)} ${short(timed[0].t, 40)})` : ""}`);
+        if (openSteps.length || late) parts.push(`${openSteps.length} action step${openSteps.length === 1 ? "" : "s"} due${late ? `, ${late} overdue` : ""}`);
+        if (openBills.length) parts.push(`Bills: ${openBills.map(b => b.t).join(", ")}`);
+        if (openOrders.length) parts.push(`${openOrders.length} order${openOrders.length === 1 ? "" : "s"} due`);
+        if (openPosts.length) parts.push(`${openPosts.length} post${openPosts.length === 1 ? "" : "s"} to publish`);
+        plan.push({ id: `m:${key}`, at: atLocal(key, n.morningTime).toISOString(), title: `Good morning ☀ ${parseDateKey(key).toLocaleDateString("en-US", { weekday: "long" })}`, body: parts.length ? parts.join("\n") : "Nothing scheduled. A good day to move a goal forward.", url: "./#today" });
+      }
+      if (n.events) {
+        d.events.filter(ev => ev.time).forEach(ev => {
+          const at = atLocal(key, ev.time); at.setMinutes(at.getMinutes() - Number(n.eventLead || 15));
+          plan.push({ id: `e:${key}:${ev.time}:${short(ev.title, 30)}`, at: at.toISOString(), title: short(ev.title, 80), body: `${formatEventTime(ev.time)}${ev.endTime ? "–" + formatEventTime(ev.endTime) : ""} · in ${Number(n.eventLead) < 60 ? n.eventLead + " min" : Number(n.eventLead) / 60 + " hr"}${ev.location ? " · " + short(ev.location, 40) : ""}${ev.source === "synced" ? " · " + ev.calName : ""}`, url: "./#today" });
+        });
+      }
+      if (n.due) {
+        const items = [...openSteps.map(s => s.t), ...openBills.map(b => b.t), ...openOrders.map(o => `Order: ${o.t}`), ...openPosts.map(p => `Post: ${p.t}`)];
+        if (items.length || late) plan.push({ id: `d:${key}`, at: atLocal(key, n.dueTime).toISOString(), title: `Still due today${late ? ` · ${late} overdue` : ""}`, body: items.length ? items.slice(0, 5).map(x => "• " + short(x, 50)).join("\n") + (items.length > 5 ? `\n+ ${items.length - 5} more` : "") : `${late} overdue action step${late === 1 ? "" : "s"} waiting`, url: "./#today" });
+      }
+      const dt = parseDateKey(key);
+      if (n.weekly && dt.getDay() === Number(n.weeklyDay)) plan.push({ id: `w:${key}`, at: atLocal(key, n.weeklyTime).toISOString(), title: "Time for your weekly review ✍︎", body: "Look back at your wins and lessons, then set next week's Top 3.", url: "./#week" });
+      if (n.resets && dt.getDate() === 1) {
+        const quarterly = [0, 3, 6, 9].includes(dt.getMonth());
+        const at = atLocal(key, n.morningTime); at.setMinutes(at.getMinutes() + 2);
+        plan.push({ id: `r:${key}`, at: at.toISOString(), title: quarterly ? "New quarter: time for your quarterly reset ✺" : "New month: time for your monthly reset ☾", body: "Reflect on last month and rate your satisfaction wheel.", url: quarterly ? "./#quarterly" : "./#monthly" });
+      }
+    }
+    const weekStart = mondayOf(todayKey);
+    const wk = weekRecord(weekStart);
+    const mbm = mbmSummaryForSnapshot();
+    const goals = state.goals.filter(g => !goalDone(g) && goalStatus(g) !== "onhold").sort((x, y) => String(x.deadline || "9").localeCompare(String(y.deadline || "9"))).slice(0, 8).map(goal => {
+      const next = goalSteps(goal).filter(s => !s.done).sort((x, y) => String(x.due || "9").localeCompare(String(y.due || "9")))[0];
+      return { t: goal.title, cat: goal.category, p: goalProgress(goal), next: next ? next.title : goal.nextAction || "", due: goal.deadline || "" };
+    });
+    return {
+      v: 1, at: now.toISOString(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      days, overdue: overdueSteps.slice(0, 12),
+      week: { start: weekStart, top3: wk.top3.map((t, j) => t ? { t, done: Boolean(wk.top3done[j]) } : null).filter(Boolean), todosOpen: wk.todos.filter(t => !t.done).length, todosDone: wk.todos.filter(t => t.done).length },
+      goals, business: mbm,
+      notify: plan.filter(p => new Date(p.at) > new Date(now.getTime() - 60000)).sort((x, y) => x.at.localeCompare(y.at)).slice(0, 300)
+    };
+  }
+  function mbmSummaryForSnapshot() {
+    try { const s = mbmSummaryApp(); return s ? { open: s.open, low: s.low, overdue: s.overdue, units: s.units } : null; } catch (_) { return null; }
+  }
+  async function pushNowSnapshot(force) {
+    if (!appOpen || !currentUserId) return;
+    clearTimeout(snapTimer);
+    try {
+      const snap = buildSnapshot();
+      const sig = JSON.stringify({ ...snap, at: "" });
+      if (!force && sig === lastSnapSig) return;
+      await saveDoc("hq-snapshot", snap);
+      lastSnapSig = sig;
+    } catch (error) { console.warn("Snapshot not saved", error); }
+  }
+
+  // ---------- Satisfaction wheel ----------
+  function wheelPeriods() {
+    const y = planYear();
+    const list = [];
+    MONTHS.forEach((m, i) => list.push({ key: `${y}-${m}`, label: `${m} ${y}`, kind: "month", order: `${y}-${String(i + 1).padStart(2, "0")}-a` }));
+    QUARTERS.forEach((q, i) => list.push({ key: `${y}-${q}`, label: `${q} ${y}`, kind: "quarter", order: `${y}-${String(i * 3 + 3).padStart(2, "0")}-b` }));
+    Object.keys(state.wheel || {}).forEach(key => {
+      if (list.some(p => p.key === key)) return;
+      const [yy, part] = key.split("-");
+      const mi = MONTHS.indexOf(part), qi = QUARTERS.indexOf(part);
+      list.push({ key, label: `${part} ${yy}`, kind: qi >= 0 ? "quarter" : "month", order: `${yy}-${String(mi >= 0 ? mi + 1 : qi * 3 + 3).padStart(2, "0")}-${qi >= 0 ? "b" : "a"}` });
+    });
+    return list.sort((x, z) => x.order.localeCompare(z.order));
+  }
+  function wheelRated(key) { const w = state.wheel?.[key]; return Boolean(w && WHEEL_AREAS.some(area => Number(w.scores?.[area.key]) > 0)); }
+  function wheelSection(key, label) {
+    const rec = state.wheel?.[key] || { scores: {} };
+    const periods = wheelPeriods().filter(p => p.key !== key && wheelRated(p.key));
+    const here = wheelPeriods().find(p => p.key === key);
+    const earlier = periods.filter(p => here && p.order < here.order);
+    let cmp = wheelCompare[key];
+    if (cmp === undefined) cmp = earlier.length ? earlier[earlier.length - 1].key : "";
+    if (cmp && !wheelRated(cmp)) cmp = "";
+    const cmpScores = cmp ? state.wheel[cmp].scores : null;
+    const avg = wheelAverage(rec.scores);
+    const cmpAvg = cmpScores ? wheelAverage(cmpScores) : 0;
+    const sliders = WHEEL_AREAS.map(area => {
+      const v = Number(rec.scores?.[area.key]) || 0;
+      return `<label class="wheel-row" style="--area:${area.color}"><span class="wheel-name">${e(area.label)}</span><input type="range" min="0" max="10" step="1" value="${v}" data-wheel="${e(key)}" data-area="${area.key}" aria-label="${e(area.label)} satisfaction, 1 to 10" /><output data-wheel-out="${area.key}">${v || "–"}</output></label>`;
+    }).join("");
+    const history = periods.map(p => `<button class="wheel-hist ${p.key === cmp ? "active" : ""}" data-action="wheel-compare" data-key="${e(key)}" data-v="${e(p.key)}" type="button" title="Compare with ${e(p.label)}">${wheelSvg(state.wheel[p.key].scores, { size: 84, labels: false })}<span>${e(p.label)}</span><small>avg ${wheelAverage(state.wheel[p.key].scores)}</small></button>`).join("");
+    return `
+      <section class="content-card wheel-card" style="margin-top:18px">
+        <div class="card-header"><div><p class="section-kicker">${e(label.toUpperCase())} · SATISFACTION WHEEL</p><h3 class="card-title">How full does each area feel?</h3><p class="card-subtitle">Rate each area from 1 to 10. Slide to 0 to leave one unrated.</p></div><span class="soft-chip" data-wheel-avg>${avg ? `Average ${avg}` : "Not rated yet"}</span></div>
+        <div class="wheel-layout">
+          <div class="wheel-figure" data-wheel-fig="${e(key)}">${wheelSvg(rec.scores, { compare: cmpScores, title: `Satisfaction wheel for ${label}` })}</div>
+          <div class="wheel-inputs">${sliders}
+            <div class="wheel-compare-row"><label class="form-label" for="wheel-cmp">Compare with</label><select id="wheel-cmp" class="select-control" data-wheel-compare="${e(key)}"><option value="">Nothing</option>${periods.map(p => `<option value="${e(p.key)}" ${p.key === cmp ? "selected" : ""}>${e(p.label)}</option>`).join("")}</select></div>
+            ${cmpScores ? `<p class="habit-footnote">Dashed line = ${e(periods.find(p => p.key === cmp)?.label || "")} (average ${cmpAvg}).</p>` : ""}
+          </div>
+        </div>
+        ${history ? `<div class="wheel-history"><p class="section-kicker">YOUR HISTORY · TAP ONE TO COMPARE</p><div class="wheel-hist-row">${history}</div></div>` : ""}
+      </section>`;
+  }
+
   function renderMonthly() {
     const record = monthlyRecord();
     const prompts = [
@@ -1690,6 +2215,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
           <div class="reset-head"><div><p class="section-kicker">${e(selectedMonth.toUpperCase())} 2027</p><h3 class="card-title">Your little reset</h3></div><span class="soft-chip">A reset, not a report card</span></div>
           <div class="reset-grid">${fields}</div>
         </section>
+        ${wheelSection(`${planYear()}-${selectedMonth}`, `${selectedMonth} ${planYear()}`)}
         <section class="content-card" style="margin-top:18px">
           <div class="card-header"><div><p class="section-kicker">${e(selectedMonth.toUpperCase())} · APPLE PENCIL</p><h3 class="card-title">Write your reset by hand</h3></div></div>
           ${inkBlock("monthly:" + planYear() + "-" + selectedMonth)}
@@ -1698,6 +2224,8 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
   }
 
   function renderQuarterly() {
+    if (!wheelQuarter) wheelQuarter = currentQuarter();
+    const wq = wheelQuarter;
     const dates = { Q1: "January to March", Q2: "April to June", Q3: "July to September", Q4: "October to December" };
     const cards = Object.entries(state.quarters).map(([quarter, tasks]) => {
       const done = tasks.filter(task => task.done).length;
@@ -1705,7 +2233,8 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
       return `
         <article class="quarter-card">
           <div class="card-header"><div><h3>${quarter}</h3><p>${dates[quarter]}</p></div><span class="soft-chip">${done}/${tasks.length} priorities</span></div>
-          <div class="quarter-list">${tasks.map(task => `<label><input type="checkbox" data-action="toggle-quarter-task" data-quarter="${quarter}" data-id="${e(task.id)}" ${task.done ? "checked" : ""} /><span>${e(task.title)}</span></label>`).join("")}</div>
+          <div class="quarter-list">${tasks.map((task, index) => `<div class="quarter-row"><label><input type="checkbox" data-action="toggle-quarter-task" data-quarter="${quarter}" data-id="${e(task.id)}" ${task.done ? "checked" : ""} /><span>${e(task.title)}</span></label>${listTools(`quarters:${quarter}`, task, index, tasks.length)}</div>`).join("")}</div>
+          <button class="btn btn-soft btn-small" data-action="li-add" data-list="quarters:${quarter}" type="button" style="margin-top:8px">＋ Add priority</button>
           <div class="settings-row" style="margin-top:18px"><label class="form-label" for="${quarter}-win">Biggest win</label><textarea id="${quarter}-win" class="textarea-control" data-reflection="quarterly" data-quarter="${quarter}" data-field="win" placeholder="What worked?">${e(reflection.win || "")}</textarea></div>
           <div class="settings-row"><label class="form-label" for="${quarter}-next">Next-quarter adjustment</label><textarea id="${quarter}-next" class="textarea-control" data-reflection="quarterly" data-quarter="${quarter}" data-field="next" placeholder="What will you change?">${e(reflection.next || "")}</textarea></div>
         </article>`;
@@ -1715,6 +2244,8 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
       <section class="page">
         ${pageIntro("ZOOM OUT WITHOUT JUDGMENT", "Quarterly reset ✺", "Review the season, keep the useful lessons, and choose a smaller number of priorities for what comes next.")}
         <div class="quarter-grid">${cards}</div>
+        <div class="filter-row" style="margin-top:18px">${QUARTERS.map(q => `<button class="filter-button ${wq === q ? "active" : ""}" data-action="wheel-quarter" data-quarter="${q}" type="button">${q} wheel</button>`).join("")}</div>
+        ${wheelSection(`${planYear()}-${wq}`, `${wq} ${planYear()}`)}
         <section class="content-card" style="margin-top:18px">
           <div class="card-header"><div><p class="section-kicker">APPLE PENCIL</p><h3 class="card-title">Write your quarterly reset by hand</h3></div>
             <div class="filter-row">${QUARTERS.map(q => `<button class="filter-button ${inkQuarter === q ? "active" : ""}" data-action="ink-quarter" data-quarter="${q}" type="button">${q}</button>`).join("")}</div></div>
@@ -1723,31 +2254,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
       </section>`;
   }
 
-  function renderNotebook() {
-    const list = [...(state.notebook || [])].sort((a, b) => String(b.updated || b.created).localeCompare(String(a.updated || a.created)));
-    const open = list.find(p => p.id === notebookPageId);
-    if (open) {
-      return `
-        <section class="page">
-          <button class="icon-text-button back-link" data-action="nb-close" type="button">← All pages</button>
-          <section class="content-card">
-            <div class="card-header"><div style="flex:1"><p class="section-kicker">NOTEBOOK · ${e(formatDate(open.created.slice(0, 10)))}</p><input class="text-control nb-title" data-nb-title="${e(open.id)}" value="${e(open.title)}" aria-label="Page name" /></div>
-              <button class="btn btn-soft btn-small" data-action="nb-delete" data-id="${e(open.id)}" type="button">Delete page</button></div>
-            ${inkBlock("nb:" + open.id, { height: 1400 })}
-          </section>
-        </section>`;
-    }
-    return `
-      <section class="page">
-        ${pageIntro("PEN TO PAPER", "Notebook ✍︎", "Free handwriting pages for brain dumps, sketches, meeting notes and ideas. Write with your Apple Pencil, then turn any page into text.", `<button class="btn btn-primary" data-action="nb-new" type="button">＋ New page</button>`)}
-        <div class="nb-grid">${list.map(p => `
-          <button class="nb-card" data-action="nb-open" data-id="${e(p.id)}" type="button">
-            <span class="nb-lines"></span>
-            <b>${e(p.title)}</b>
-            <small>${e(formatDate((p.updated || p.created).slice(0, 10)))}</small>
-          </button>`).join("") || `<div class="empty-state" style="grid-column:1/-1"><div><div class="empty-icon">✍︎</div><h3>Your notebook is empty</h3><p>Start a page and write with your Apple Pencil.</p><button class="btn btn-primary" data-action="nb-new" type="button">＋ New page</button></div></div>`}</div>
-      </section>`;
-  }
+
 
   function renderReview() {
     const completedGoals = state.goals.filter(goalDone).length;
@@ -1790,7 +2297,6 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
             <h3>Your preferences</h3><p>Change the appearance without changing your planner data.</p>
             <div class="settings-row"><label class="form-label" for="currency-select">Currency display</label><select id="currency-select" class="select-control" data-setting="currency"><option value="USD" ${state.settings.currency === "USD" ? "selected" : ""}>$ · USD</option><option value="EUR" ${state.settings.currency === "EUR" ? "selected" : ""}>€ · EUR</option><option value="GBP" ${state.settings.currency === "GBP" ? "selected" : ""}>£ · GBP</option><option value="CAD" ${state.settings.currency === "CAD" ? "selected" : ""}>$ · CAD</option></select></div>
             <div class="settings-row"><label class="form-label" for="theme-select">Color theme</label><select id="theme-select" class="select-control" data-setting="theme"><option value="sage" ${state.settings.theme === "sage" ? "selected" : ""}>Sage + blush</option><option value="berry" ${state.settings.theme === "berry" ? "selected" : ""}>Berry + rose</option><option value="ocean" ${state.settings.theme === "ocean" ? "selected" : ""}>Ocean + sand</option></select></div>
-            <label style="display:flex;gap:9px;align-items:center;font-size:.84rem"><input type="checkbox" data-setting="calm" ${state.settings.calm ? "checked" : ""} /> Focus view with fewer decorative elements</label>
           </section>
           <section class="settings-card">
             <h3>Your data, your rules</h3><p>Everything syncs to your private Mina HQ database, and only you can sign in to see it. A copy also stays on each device so the app opens fast and works offline.</p>
@@ -1802,6 +2308,8 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
             <h3>Bring your Vision Hub data</h3><p>Moving from the Vision Hub file? Open it, go to Settings & Backup, tap <b>Export backup</b>, then choose that file here. It replaces the starter plan in Mina HQ.</p>
             <div class="button-row"><button class="btn btn-primary" data-action="import-backup" type="button">↑ Choose Vision Hub backup</button>${legacyFound() ? `<button class="btn btn-soft" data-action="use-legacy" type="button">Use the Vision Hub data found in this browser</button>` : ""}</div>
           </section>
+          ${settingsCalendarsCard()}
+          ${settingsNotifyCard()}
           <section class="settings-card">
             <h3>Your account</h3><p>Signed in as <b>${e(signedInEmail)}</b>.</p>
             <div class="button-row"><button class="btn btn-secondary" data-action="change-password" type="button">Change password</button><button class="btn btn-danger" data-action="sign-out" type="button">Sign out</button></div>
@@ -1870,7 +2378,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
         { name: "why", label: "Why it matters", type: "textarea", value: goal?.why || "", full: true, required: false, placeholder: "What will this create, protect, or change?" },
         { name: "measure", label: "Measure of success", value: goal?.measure || "", full: true, required: false, placeholder: "How will you know it is done?" },
         { name: "nextAction", label: "Next best action", value: goal?.nextAction || "", full: true, required: false, placeholder: "The smallest useful next step" },
-        ...(hasSteps ? [] : [{ name: "progress", label: "Progress (%) · fills in automatically once you add steps", type: "number", min: 0, max: 100, value: goal?.progress ?? 0 }])
+        ...(hasSteps ? [] : [{ name: "progress", label: "Progress (%) · fills in automatically once you add action steps", type: "number", min: 0, max: 100, value: goal?.progress ?? 0 }])
       ],
       onSubmit: values => {
         const statusKey = (GOAL_STATUSES.find(item => item[1] === values.status) || GOAL_STATUSES[1])[0];
@@ -1901,11 +2409,11 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
   function stepModal(goal, step = null, presetQuarter = "") {
     const editing = Boolean(step);
     openModal({
-      title: editing ? "Edit step" : "New step",
+      title: editing ? "Edit action step" : "New action step",
       kicker: goal.title.toUpperCase().slice(0, 60),
-      submitLabel: editing ? "Save step" : "Add step",
+      submitLabel: editing ? "Save action step" : "Add action step",
       fields: [
-        { name: "title", label: "Step", value: step?.title || "", full: true, placeholder: "One concrete thing to get done" },
+        { name: "title", label: "Action step", value: step?.title || "", full: true, placeholder: "One concrete thing to get done" },
         { name: "quarter", label: "Quarter", type: "select", options: ["No quarter", ...QUARTERS], value: (editing ? step.quarter : presetQuarter) || "No quarter" },
         { name: "due", label: "Due date (optional)", type: "date", value: step?.due || "", required: false },
         { name: "notes", label: "Notes (optional)", type: "textarea", value: step?.notes || "", full: true, required: false }
@@ -1918,7 +2426,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
         if (editing) goal.steps = goal.steps.map(item => item.id === step.id ? record : item);
         else goal.steps.push(record);
         if (goal.status === "notstarted") goal.status = "active";
-        saveData(editing ? "Step updated" : "Step added");
+        saveData(editing ? "Action step updated" : "Action step added");
         closeModal();
         render();
       }
@@ -1926,11 +2434,11 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
     if (editing) {
       const actions = modalForm.querySelector(".form-actions") || modalForm;
       const del = document.createElement("button");
-      del.type = "button"; del.className = "btn btn-soft"; del.textContent = "Delete step";
+      del.type = "button"; del.className = "btn btn-soft"; del.textContent = "Delete action step";
       del.addEventListener("click", () => {
         if (!window.confirm(`Delete “${step.title}”?`)) return;
         goal.steps = goalSteps(goal).filter(item => item.id !== step.id);
-        saveData("Step deleted"); closeModal(); render();
+        saveData("Action step deleted"); closeModal(); render();
       });
       actions.prepend(del);
     }
@@ -2190,7 +2698,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
   }
 
   function setGoalStatus(goal, key) {
-    if (key !== "complete" && goalSteps(goal).length && goalSteps(goal).every(step => step.done)) { showToast("All steps are checked. Uncheck a step or add one first."); render(); return; }
+    if (key !== "complete" && goalSteps(goal).length && goalSteps(goal).every(step => step.done)) { showToast("All action steps are checked. Uncheck one or add one first."); render(); return; }
     goal.status = key;
     if (!goalSteps(goal).length) {
       if (key === "complete") goal.progress = 100;
@@ -2218,6 +2726,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
     if (event.target.closest(".goal-status-select")) return;
     const routeButton = event.target.closest("[data-route]");
     if (routeButton) {
+      if (routeButton.dataset.brand) brandTab = routeButton.dataset.brand;
       navigate(routeButton.dataset.route);
       return;
     }
@@ -2290,7 +2799,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
       const goal = state.goals.find(item => item.id === actionButton.dataset.id);
       if (goal) {
         const complete = goalDone(goal);
-        if (complete && goalSteps(goal).length && goalSteps(goal).every(step => step.done)) { showToast("All steps are checked. Uncheck a step or add a new one to reopen."); return; }
+        if (complete && goalSteps(goal).length && goalSteps(goal).every(step => step.done)) { showToast("All action steps are checked. Uncheck one or add a new one to reopen."); return; }
         goal.status = complete ? "active" : "complete";
         if (!goalSteps(goal).length) goal.progress = complete ? Math.min(90, Number(goal.progress) || 0) : 100;
         saveData(complete ? "Goal reopened" : "Goal completed");
@@ -2303,34 +2812,68 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
       return;
     }
     if (action === "ink-quarter") { inkQuarter = actionButton.dataset.quarter; render(); return; }
-    if (action === "nb-new") {
-      const now = new Date().toISOString();
-      const page = { id: uid("nb"), title: `Notes · ${new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" })}`, created: now, updated: now };
-      state.notebook = [...(state.notebook || []), page];
-      notebookPageId = page.id;
-      saveData("Page added");
-      render();
-      return;
-    }
-    if (action === "nb-open") { notebookPageId = actionButton.dataset.id; render(); window.scrollTo({ top: 0 }); return; }
-    if (action === "nb-close") { notebookPageId = null; render(); return; }
-    if (action === "nb-delete") {
-      const page = (state.notebook || []).find(p => p.id === actionButton.dataset.id);
-      if (page && window.confirm(`Delete “${page.title}”? The handwriting on it is deleted too.`)) {
-        state.notebook = state.notebook.filter(p => p.id !== page.id);
-        deleteInkPage("nb:" + page.id);
-        notebookPageId = null;
-        saveData("Page deleted");
-        render();
-      }
-      return;
-    }
     if (action === "open-day") {
       dayKey = actionButton.dataset.date;
       calendarView = "day";
       if (currentRoute !== "calendar") navigate("calendar"); else render();
       return;
     }
+    if (action === "today-mode") { todayMode = actionButton.dataset.mode; try { localStorage.setItem("mina-hq-today-mode", todayMode); } catch (_) {} if (todayMode === "week") weekKey = mondayOf(dayKey || toDateKey(new Date())); render(); return; }
+    if (action === "open-week") { todayMode = "week"; try { localStorage.setItem("mina-hq-today-mode", "week"); } catch (_) {} weekKey = mondayOf(toDateKey(new Date())); navigate("today"); return; }
+    if (action === "week-shift") { weekKey = shiftKey(weekKey || mondayOf(toDateKey(new Date())), Number(actionButton.dataset.n)); render(); return; }
+    if (action === "week-this") { weekKey = mondayOf(toDateKey(new Date())); render(); return; }
+    if (action === "week-open-day") {
+      dayKey = actionButton.dataset.date;
+      if (currentRoute === "calendar") { calendarView = "day"; render(); return; }
+      todayMode = "day"; try { localStorage.setItem("mina-hq-today-mode", "day"); } catch (_) {}
+      if (currentRoute !== "today") { currentRoute = "today"; history.pushState(null, "", "#today"); }
+      render(); window.scrollTo({ top: 0, behavior: "smooth" }); return;
+    }
+    if (action.startsWith("week-")) {
+      const rec = weekRecord(weekKey || mondayOf(toDateKey(new Date())), true);
+      const todo = rec.todos.find(t => t.id === actionButton.dataset.id);
+      if (action === "week-top3-toggle") { const i = Number(actionButton.dataset.i); rec.top3done[i] = !rec.top3done[i]; saveData(rec.top3done[i] ? "Weekly priority done ✓" : ""); }
+      if (action === "week-todo-toggle" && todo) { todo.done = !todo.done; saveData(""); }
+      if (action === "week-todo-delete" && todo) { rec.todos = rec.todos.filter(t => t !== todo); saveData("To-do removed"); }
+      if (action === "week-todo-next" && todo) {
+        rec.todos = rec.todos.filter(t => t !== todo);
+        weekRecord(shiftKey(weekKey, 7), true).todos.push({ id: uid("wtodo"), title: todo.title, done: false, from: weekKey });
+        saveData("Moved to next week");
+      }
+      if (action === "week-carry") {
+        const prevKey = shiftKey(weekKey, -7); const prev = weekRecord(prevKey, true);
+        const items = [...prev.todos.filter(t => !t.done).map(t => t.title), ...prev.top3.filter((t, i) => t && !prev.top3done[i])];
+        prev.todos = prev.todos.filter(t => t.done);
+        prev.top3.forEach((t, i) => { if (t && !prev.top3done[i]) prev.top3[i] = ""; });
+        items.forEach(title => rec.todos.push({ id: uid("wtodo"), title, done: false, from: prevKey }));
+        saveData(`${items.length} brought over`);
+      }
+      render();
+      return;
+    }
+    if (action === "synced-info") {
+      const ev = getCalendarEvents().find(x => x.id === actionButton.dataset.id);
+      if (ev) showToast(`${ev.title} · ${ev.time ? formatEventTime(ev.time) + (ev.endTime ? "–" + formatEventTime(ev.endTime) : "") : "All day"} · ${ev.calName}${ev.location ? " · " + ev.location : ""}`);
+      return;
+    }
+    if (action === "cal-toggle") {
+      const cal = (state.calendars || []).find(c => c.id === actionButton.dataset.id);
+      if (cal) { cal.show = cal.show === false; saveData(""); render(); }
+      return;
+    }
+    if (action === "cal-add") { calendarModal(); return; }
+    if (action === "cal-edit") { const cal = (state.calendars || []).find(c => c.id === actionButton.dataset.id); if (cal) calendarModal(cal); return; }
+    if (action === "cal-refresh") { const cal = (state.calendars || []).find(c => c.id === actionButton.dataset.id); if (cal) { showToast("Refreshing…"); refreshOne(cal).then(() => { const st = calendarStatus(cal.id); showToast(st.error ? `Couldn't load: ${st.error}` : "Calendar updated"); }); } return; }
+    if (action === "cal-remove") {
+      const cal = (state.calendars || []).find(c => c.id === actionButton.dataset.id);
+      if (cal && window.confirm(`Disconnect “${cal.name}”? Its events disappear from Mina HQ. Nothing changes in the original calendar.`)) {
+        state.calendars = state.calendars.filter(c => c !== cal); forgetCalendar(cal.id); saveData("Calendar disconnected"); render();
+      }
+      return;
+    }
+    if (action === "push-enable") { enableThisDevice(); return; }
+    if (action === "push-disable") { disablePush().then(() => { pushState = "off"; showToast("Notifications off on this device"); render(); }).catch(err => showToast(err.message)); return; }
+    if (action === "push-test") { pushNowSnapshot(true).then(() => sendTest()).then(r => showToast(r?.sent ? `Test sent to ${r.sent} device${r.sent === 1 ? "" : "s"}` : "No devices are turned on yet")).catch(err => showToast(err.message)); return; }
     if (action === "day-shift") { dayKey = shiftKey(dayKey || toDateKey(new Date()), Number(actionButton.dataset.n)); render(); return; }
     if (action === "day-today") { dayKey = toDateKey(new Date()); render(); return; }
     if (action.startsWith("day-")) {
@@ -2365,6 +2908,27 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
     if (action === "goal-view") { goalView = actionButton.dataset.view; try { localStorage.setItem("mina-hq-goal-view", goalView); } catch (_) {} render(); }
     if (action === "goal-quarter") { goalQuarter = actionButton.dataset.quarter; render(); }
     if (action === "brand-tab") { brandTab = actionButton.dataset.brand; render(); }
+    if (action === "wheel-quarter") { wheelQuarter = actionButton.dataset.quarter; render(); return; }
+    if (action === "wheel-compare") { const k = actionButton.dataset.key, v = actionButton.dataset.v; wheelCompare[k] = wheelCompare[k] === v ? "" : v; render(); return; }
+    if (action === "edit-focus-heading") { focusHeadingModal(actionButton.dataset.key); return; }
+    if (action.startsWith("li-")) {
+      const path = actionButton.dataset.list;
+      const list = editableList(path);
+      const index = list.findIndex(x => x.id === actionButton.dataset.id);
+      if (action === "li-add") { listItemModal(path); return; }
+      if (index < 0) return;
+      if (action === "li-edit") { listItemModal(path, list[index]); return; }
+      if (action === "li-del") {
+        if (!window.confirm(`Delete “${list[index].title}”?`)) return;
+        list.splice(index, 1); saveData("Deleted"); render(); return;
+      }
+      if (action === "li-up" || action === "li-down") {
+        const to = action === "li-up" ? index - 1 : index + 1;
+        if (to < 0 || to >= list.length) return;
+        [list[index], list[to]] = [list[to], list[index]];
+        saveData(""); render(); return;
+      }
+    }
     if (action === "add-step" || action === "edit-step" || action === "toggle-step") {
       const goal = state.goals.find(item => item.id === actionButton.dataset.goal);
       if (!goal) return;
@@ -2375,13 +2939,13 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
         step.done = !step.done;
         if (goal.status === "notstarted" && step.done) goal.status = "active";
         if (!step.done && goal.status === "complete") goal.status = "active";
-        saveData(step.done ? (goalProgress(goal) >= 100 ? "All steps done. Goal complete! 🎉" : "Step done") : "Step reopened");
+        saveData(step.done ? (goalProgress(goal) >= 100 ? "All action steps done. Goal complete! 🎉" : "Action step done") : "Action step reopened");
         render();
       }
     }
     if (action === "delete-goal") {
       const goal = state.goals.find(item => item.id === actionButton.dataset.id);
-      if (goal && window.confirm(`Delete “${goal.title}”${goalSteps(goal).length ? ` and its ${goalSteps(goal).length} steps` : ""}?`)) {
+      if (goal && window.confirm(`Delete “${goal.title}”${goalSteps(goal).length ? ` and its ${goalSteps(goal).length} action steps` : ""}?`)) {
         state.goals = state.goals.filter(item => item.id !== goal.id);
         if (goalDetailId === goal.id) goalDetailId = null;
         saveData("Goal deleted");
@@ -2499,6 +3063,15 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
       render();
       return;
     }
+    if (target.dataset.notify) {
+      if (!state.settings.notify) state.settings.notify = { ...NOTIFY_DEFAULTS };
+      const k = target.dataset.notify;
+      state.settings.notify[k] = target.type === "checkbox" ? target.checked : ["eventLead", "weeklyDay"].includes(k) ? Number(target.value) : target.value;
+      saveData("Notification setting saved");
+      return;
+    }
+    if (target.dataset.wheelCompare !== undefined) { wheelCompare[target.dataset.wheelCompare] = target.value; render(); return; }
+    if (target.dataset.wheel) { saveData(""); return; }
     if (target.id === "day-pick" && target.value) {
       dayKey = target.value;
       render();
@@ -2537,9 +3110,28 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
 
   document.addEventListener("input", event => {
     const target = event.target;
-    if (target.dataset.nbTitle) {
-      const page = (state.notebook || []).find(p => p.id === target.dataset.nbTitle);
-      if (page) { page.title = target.value || "Untitled"; page.updated = new Date().toISOString(); writeCache(); scheduleSync(); }
+    if (target.dataset.wheel) {
+      const key = target.dataset.wheel;
+      if (!state.wheel) state.wheel = {};
+      if (!state.wheel[key]) state.wheel[key] = { scores: {} };
+      state.wheel[key].scores[target.dataset.area] = Number(target.value);
+      state.wheel[key].at = new Date().toISOString();
+      const card = target.closest(".wheel-card");
+      const out = card?.querySelector(`[data-wheel-out="${target.dataset.area}"]`); if (out) out.textContent = Number(target.value) || "–";
+      const fig = card?.querySelector("[data-wheel-fig]");
+      const cmpKey = card?.querySelector("[data-wheel-compare]")?.value;
+      if (fig) fig.innerHTML = wheelSvg(state.wheel[key].scores, { compare: cmpKey && state.wheel[cmpKey] ? state.wheel[cmpKey].scores : null });
+      const avg = card?.querySelector("[data-wheel-avg]"); if (avg) { const v = wheelAverage(state.wheel[key].scores); avg.textContent = v ? `Average ${v}` : "Not rated yet"; }
+      writeCache();
+      scheduleSync();
+      return;
+    }
+    if (target.dataset.weekField || target.dataset.weekTop3 !== undefined) {
+      const rec = weekRecord(weekKey || mondayOf(toDateKey(new Date())), true);
+      if (target.dataset.weekField) rec[target.dataset.weekField] = target.value;
+      else { const i = Number(target.dataset.weekTop3); rec.top3[i] = target.value; if (!target.value) rec.top3done[i] = false; const btn = target.parentElement.querySelector(".milestone-check"); if (btn) btn.disabled = !target.value; }
+      writeCache();
+      scheduleSync();
       return;
     }
     if (target.dataset.dayField || target.dataset.dayTop3 !== undefined) {
@@ -2573,6 +3165,17 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
   });
 
   document.addEventListener("submit", event => {
+    const wform = event.target.closest?.("[data-week-add]");
+    if (wform) {
+      event.preventDefault();
+      const title = (wform.todo.value || "").trim();
+      if (!title) return;
+      weekRecord(weekKey || mondayOf(toDateKey(new Date())), true).todos.push({ id: uid("wtodo"), title, done: false });
+      saveData("");
+      render();
+      requestAnimationFrame(() => document.querySelector("[data-week-add] input")?.focus());
+      return;
+    }
     const form = event.target.closest?.("[data-day-add]");
     if (!form) return;
     event.preventDefault();
@@ -2602,11 +3205,10 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
   document.getElementById("mobile-close").addEventListener("click", closeSidebar);
   sidebarOverlay.addEventListener("click", closeSidebar);
   document.getElementById("quick-add").addEventListener("click", () => goalModal());
-  document.getElementById("calm-toggle").addEventListener("click", () => {
-    state.settings.calm = !state.settings.calm;
-    saveData(state.settings.calm ? "Focus view on" : "Focus view off");
-    setTheme();
+  document.getElementById("nav-brands-toggle")?.addEventListener("click", () => {
+    setBrandsNav(document.getElementById("nav-brands-sub").hidden);
   });
+  try { if (localStorage.getItem("mina-hq-brands-open") === "1") setBrandsNav(true, false); } catch (_) {}
 
   backupFile.addEventListener("change", async () => {
     const file = backupFile.files?.[0];
@@ -2697,15 +3299,23 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
       retryTimer = setTimeout(pushNow, 15000);
     }
     await loadMoney();
-    onContentChange(() => { if (appOpen && ["calendar", "today", "dashboard"].includes(currentRoute)) render(); });
+    initSync({
+      getState: () => state,
+      getToken: async () => (await sb.auth.getSession()).data.session?.access_token || "",
+      onUpdate: () => { if (appOpen && ["calendar", "today", "dashboard", "settings"].includes(currentRoute) && modalBackdrop.hidden) render(); scheduleSnapshot(); }
+    });
+    refreshCalendars();
+    registerSW();
+    onContentChange(() => { if (appOpen && ["calendar", "today", "dashboard"].includes(currentRoute)) render(); scheduleSnapshot(); });
     loadContent();
-    loadMbm().then(() => { if (appOpen && ["dashboard", "today", "business"].includes(currentRoute)) render(); });
+    loadMbm().then(() => { if (appOpen && ["dashboard", "today", "business"].includes(currentRoute)) render(); scheduleSnapshot(); });
     bootScreen.hidden = true;
     appShell.hidden = false;
     appOpen = true;
     if (!location.hash) history.replaceState(null, "", "#dashboard");
     currentRoute = validRoute(location.hash.slice(1)) ? location.hash.slice(1) : "dashboard";
     render();
+    setTimeout(() => pushNowSnapshot(true), 6000);
     const nextPage = new URLSearchParams(location.search).get("next");
     if (nextPage === "endochat") location.replace("endochat.html");
     if (nextPage === "content") location.replace("content.html");
@@ -2713,7 +3323,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
 
   // Pick up changes made on another device when you come back to this tab.
   document.addEventListener("visibilitychange", async () => {
-    if (document.visibilityState === "visible" && appOpen) loadContent(true);
+    if (document.visibilityState === "visible" && appOpen) { loadContent(true); refreshCalendars(); scheduleSnapshot(); }
     if (document.visibilityState !== "visible" || !appOpen || dirty || syncing || !modalBackdrop.hidden) return;
     const typing = document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
     if (typing) return;
@@ -2761,6 +3371,7 @@ import { mountMbm, loadMbm, renderMbmPage, ordersDueOn } from "./mbm.js";
 
   async function boot() {
     initInk({ showToast, setStatus });
+    mountNotebooks({ getState: () => state, e, render, openModal, closeModal, showToast, saveData, pageIntro, uid, quietSave: () => { writeCache(); scheduleSync(); } });
     mountMbm({ e, render, openModal, closeModal, showToast, setStatus, pageIntro, isOpen: () => appOpen });
     mountSections({ getState: () => state, e, navigate, openModal, closeModal, showToast, render, renderFundsBody, pageIntro, setStatus, isOpen: () => appOpen });
     if (!configured) {

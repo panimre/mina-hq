@@ -11,6 +11,7 @@ import { mountSections, sectionRoutes, dashboardSectionsCard } from "./sections.
 import { loadMoney, linkedSaved, isLinkedFund, moneyOnDate } from "./money.js";
 import { initInk, inkBlock, mountInk, deleteInkPage } from "./ink.js";
 import { loadContent, contentPosts, markContentPosted, onContentChange } from "./content-data.js";
+import { mountCodes, renderCodesPage, codesSummary } from "./etsycodes.js";
 import { mountMbm, loadMbm, renderMbmPage, ordersDueOn, mbmSummary as mbmSummaryApp, mbmDetail } from "./mbm.js";
 import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } from "./notebooks.js";
 
@@ -510,7 +511,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
   }
 
   function validRoute(route) {
-    return ["dashboard", "vision", "goals", "ninety", "calendar", "money", "career", "business", "home", "wellness", "relationships", "travel", "habits", "monthly", "quarterly", "review", "settings", "brands", "today", "week", "notebook", "fitness", "nutrition", "selfcare", "curriculum", ...Object.keys(sectionRoutes)].includes(route);
+    return ["dashboard", "vision", "goals", "ninety", "calendar", "money", "career", "business", "home", "wellness", "relationships", "travel", "habits", "monthly", "quarterly", "review", "settings", "brands", "today", "week", "notebook", "fitness", "nutrition", "selfcare", "curriculum", "etsy", ...Object.keys(sectionRoutes)].includes(route);
   }
 
   function navigate(route) {
@@ -826,6 +827,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       quarterly: () => renderReflectPage("q"),
       review: renderReview,
       settings: renderSettings,
+      etsy: renderCodesPage,
       ...sectionRoutes
     };
     if (EMBED_ROUTES[currentRoute]) { showEmbed(currentRoute); } else hideEmbed();
@@ -2820,6 +2822,11 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
             <h3>Bring your Vision Hub data</h3><p>Moving from the Vision Hub file? Open it, go to Settings & Backup, tap <b>Export backup</b>, then choose that file here. It replaces the starter plan in Mina HQ.</p>
             <div class="button-row"><button class="btn btn-primary" data-action="import-backup" type="button">↑ Choose Vision Hub backup</button>${legacyFound() ? `<button class="btn btn-soft" data-action="use-legacy" type="button">Use the Vision Hub data found in this browser</button>` : ""}</div>
           </section>
+          <section class="settings-card">
+            <h3>Etsy codes 🔑</h3><p>Unlock codes for Life HQ buyers. Make codes, copy the order message, mark sent and block shared codes.</p>
+            ${(() => { const c = codesSummary(); return c ? `<div class="settings-row"><span class="form-label">Ready · Sent · Blocked</span><b>${c.ready} · ${c.sent} · ${c.blocked}</b></div>` : ""; })()}
+            <div class="button-row"><button class="btn btn-primary" data-route="etsy" type="button">Open Etsy codes →</button></div>
+          </section>
           ${settingsCalendarsCard()}
           ${settingsNotifyCard()}
           <section class="settings-card">
@@ -3952,6 +3959,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
   async function boot() {
     initInk({ showToast, setStatus });
     mountNotebooks({ getState: () => state, e, render, openModal, closeModal, showToast, saveData, pageIntro, uid, quietSave: () => { writeCache(); scheduleSync(); } });
+    mountCodes({ e, render, showToast, setStatus, pageIntro, isOpen: () => appOpen });
     mountMbm({ e, render, openModal, closeModal, showToast, setStatus, pageIntro, isOpen: () => appOpen });
     mountSections({ getState: () => state, e, navigate, openModal, closeModal, showToast, render, renderFundsBody, pageIntro, setStatus, isOpen: () => appOpen });
     if (!configured) {

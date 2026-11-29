@@ -3314,3 +3314,35 @@ body.embed-open main#main-content{padding-bottom:12px}
 @media (max-width:760px){.embed-frame{height:calc(100dvh - 130px);border-radius:14px}}
 .vision-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:6px}
 .vision-card.focus-add{min-height:180px}
+
+/* ---------- Etsy codes ---------- */
+.ec-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 18px 0; }
+.ec-stat { display: grid; gap: 2px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); text-align: center; }
+.ec-stat b { font-family: Georgia, "Times New Roman", serif; font-size: 2rem; font-weight: 500; color: var(--green-700); }
+.ec-stat span { color: var(--ink-soft); font-size: 0.8rem; font-weight: 700; }
+.ec-page .content-card { margin-top: 16px; }
+.ec-next-code { margin: 6px 0 12px; font-family: ui-monospace, Menlo, monospace; font-size: clamp(1.5rem, 5vw, 2.2rem); font-weight: 700; letter-spacing: 0.1em; color: var(--green-900); }
+.ec-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ec-steps { display: grid; gap: 8px; margin: 12px 0 6px; padding-left: 20px; }
+.ec-warn { margin: 8px 0 0; color: #9b3a32; font-weight: 700; font-size: 0.86rem; }
+.ec-list-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+.ec-filters { display: flex; gap: 4px; flex-wrap: wrap; }
+.ec-search { margin: 12px 0; width: 100%; }
+.ec-table { display: grid; gap: 6px; max-height: 520px; overflow-y: auto; }
+.ec-row { display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.ec-row code { font-family: ui-monospace, Menlo, monospace; font-weight: 700; letter-spacing: 0.06em; }
+.ec-row small { color: var(--ink-soft); }
+.ec-row.blocked code { text-decoration: line-through; opacity: 0.6; }
+.ec-actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.ec-chip { padding: 2px 9px; border-radius: 999px; font-size: 0.72rem; font-weight: 800; }
+.ec-ready { background: #e3f1e8; color: #2f6b47; }
+.ec-sent { background: var(--green-100); color: var(--green-900); }
+.ec-blocked { background: #f7e1dd; color: #9b3a32; }
+.ec-danger { color: #9b3a32; }
+.ec-howto { display: grid; gap: 6px; margin: 10px 0 12px; padding-left: 20px; }
+.ec-template { width: 100%; font-size: 0.9rem; line-height: 1.5; }
+@media (max-width: 640px) {
+  .ec-fields { grid-template-columns: 1fr; }
+  .ec-row { grid-template-columns: 1fr auto; }
+  .ec-row small, .ec-actions { grid-column: 1 / -1; justify-content: flex-start; }
+}

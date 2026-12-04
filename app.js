@@ -11,6 +11,7 @@ import { mountSections, sectionRoutes, dashboardSectionsCard } from "./sections.
 import { loadMoney, linkedSaved, isLinkedFund, moneyOnDate } from "./money.js";
 import { initInk, inkBlock, mountInk, deleteInkPage } from "./ink.js";
 import { loadContent, contentPosts, markContentPosted, onContentChange } from "./content-data.js";
+import * as D from "./daily.js";
 import { mountCodes, renderCodesPage, codesSummary } from "./etsycodes.js";
 import { mountMbm, loadMbm, renderMbmPage, ordersDueOn, mbmSummary as mbmSummaryApp, mbmDetail } from "./mbm.js";
 import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } from "./notebooks.js";
@@ -861,7 +862,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     const completed = state.goals.filter(goalDone).length;
     const saved = state.funds.reduce((total, fund) => total + fundSaved(fund), 0);
     const target = state.funds.reduce((total, fund) => total + Number(fund.target || 0), 0);
-    const checkIns = state.habits.reduce((total, habit) => total + habit.checks.filter(Boolean).length, 0);
+    const checkIns = state.habits.reduce((total, habit) => total + D.habitWeekProgress(habit).done, 0);
     const nextGoals = [...state.goals]
       .filter(goal => !goalDone(goal) && goalStatus(goal) !== "onhold")
       .sort((a, b) => String(a.deadline).localeCompare(String(b.deadline)))
@@ -1570,27 +1571,32 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     const rec = dayRecord(key);
     loadEndo();
 
-    // left column
+    // ---- cards (order and visibility come from Settings → Today layout)
+    const layout = D.todayLayout(state);
     const top3 = [0, 1, 2].map(i => `
       <div class="day-pri ${rec.top3done[i] ? "done" : ""}">
         <span class="day-pri-num">${i + 1}</span>
         <button class="milestone-check ${rec.top3done[i] ? "checked" : ""}" data-action="day-top3-toggle" data-i="${i}" type="button" aria-label="Mark priority ${i + 1} done" ${rec.top3[i] ? "" : "disabled"}>${rec.top3done[i] ? "✓" : ""}</button>
         <input class="text-control day-pri-input" data-day-top3="${i}" value="${e(rec.top3[i] || "")}" placeholder="${["The one thing that would make today a win", "Second priority", "Third priority"][i]}" />
       </div>`).join("");
+    const reps = D.repeatsForDay(state.repeatTodos || [], key);
+    const repHtml = reps.map(({ r, due, done, overdue, future }) => `
+      <div class="step-item ${done ? "done" : ""} ${overdue ? "is-overdue" : ""}">
+        ${future ? `<span class="rep-icon">↻</span>` : `<button class="milestone-check ${done ? "checked" : ""}" data-action="rep-toggle" data-id="${e(r.id)}" type="button" aria-label="${done ? "Mark not done" : "Mark done"}" ${key === todayKey ? "" : "disabled"}>${done ? "✓" : ""}</button>`}
+        <div class="step-copy"><strong>${e(r.title)}</strong><span>↻ ${e(D.REPEAT_LABELS[r.freq] || "Repeats")}${overdue ? ` · <b class="late">${e(D.overdueText(due))}</b>` : ""}</span></div>
+        <button class="icon-text-button" data-action="rep-edit" data-id="${e(r.id)}" type="button">Edit</button>
+      </div>`).join("");
     const todos = rec.todos.map(t => `
       <div class="step-item ${t.done ? "done" : ""}">
         <button class="milestone-check ${t.done ? "checked" : ""}" data-action="day-todo-toggle" data-id="${e(t.id)}" type="button" aria-label="${t.done ? "Mark not done" : "Mark done"}">${t.done ? "✓" : ""}</button>
-        <div class="step-copy"><strong>${e(t.title)}</strong>${t.from ? `<span>Moved from ${e(formatDate(t.from).replace(/, \d{4}$/, ""))}</span>` : ""}</div>
+        <div class="step-copy"><strong>${e(t.title)}</strong>${t.from ? `<span>${t.rolled ? `<span class="rolled-tag">↪ rolled over</span> from ${e(formatDate(t.from).replace(/, \d{4}$/, ""))}${t.wasTop3 ? " · was a Top 3" : ""}` : `Moved from ${e(formatDate(t.from).replace(/, \d{4}$/, ""))}`}</span>` : ""}</div>
         ${t.done ? "" : `<button class="icon-text-button" data-action="day-todo-tomorrow" data-id="${e(t.id)}" type="button" title="Move to tomorrow">→ Tomorrow</button>`}
         <button class="icon-text-button" data-action="day-todo-delete" data-id="${e(t.id)}" type="button" aria-label="Delete">✕</button>
       </div>`).join("");
-    const prev = state.days?.[shiftKey(key, -1)];
-    const carry = prev ? [...(prev.todos || []).filter(t => !t.done), ...(prev.top3 || []).map((t, i) => t && !(prev.top3done || [])[i] ? { title: t } : null).filter(Boolean)] : [];
-    const doneCount = rec.todos.filter(t => t.done).length + rec.top3done.filter((d, i) => d && rec.top3[i]).length;
-    const totalCount = rec.todos.length + rec.top3.filter(Boolean).length;
-    const moods = ["😞", "😕", "😐", "🙂", "😄"];
+    const repDone = reps.filter(x => x.done).length;
+    const doneCount = rec.todos.filter(t => t.done).length + rec.top3done.filter((d, i) => d && rec.top3[i]).length + (key === todayKey ? repDone : 0);
+    const totalCount = rec.todos.length + rec.top3.filter(Boolean).length + (key === todayKey ? reps.length : 0);
 
-    // right column: from HQ
     const events = getCalendarEvents().filter(ev => ev.occurrenceDate === key && ["custom", "synced", undefined].includes(ev.source) );
     const deadlines = state.goals.filter(goal => goal.deadline === key);
     const stepsDue = [];
@@ -1598,55 +1604,65 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       if (step.due === key || (key === todayKey && step.due && step.due < key && !step.done)) stepsDue.push({ goal, step, late: step.due < key });
     }));
     const moneyRows = moneyOnDate(key);
-    const endo = endoOnDate(key);
-    const showHabits = inThisWeek(key) && state.habits.length;
+    const endo = layout.hidden.includes("endochat") ? [] : endoOnDate(key);
     const content = contentPosts();
     const dayContent = content ? content.filter(p => p.date === key && p.source === "content") : null;
     const dayOrders = ordersDueOn(key);
-    const wi = weekdayIndexMon(key);
+    const habitsToday = D.habitsDueOn(state.habits, key);
 
     const block = (title, icon, inner, extra = "") => `<div class="day-src"><h4>${icon} ${title}${extra}</h4>${inner}</div>`;
-    const hq = [
-      block("Calendar", "▦", events.length ? events.map(ev => ev.source === "synced" ? `<div class="day-row click-row" data-action="synced-info" data-id="${e(ev.id)}"><span class="event-dot" style="background:${e(ev.color)}"></span><div><b>${e(ev.title)}</b><small>${ev.time ? e(formatEventTime(ev.time)) + (ev.endTime ? "–" + e(formatEventTime(ev.endTime)) : "") + " · " : "All day · "}${e(ev.calName)}</small></div></div>` : `<div class="day-row click-row" data-action="edit-event" data-id="${e(ev.id)}"><span class="event-dot cat-${categoryClass(ev.category)}"></span><div><b>${e(ev.title)}</b><small>${ev.time ? e(formatEventTime(ev.time)) + " · " : ""}${e(ev.category)}</small></div></div>`).join("") : `<p class="day-empty">No events.</p>`, ` <button class="icon-text-button" data-action="add-event-on-date" data-date="${e(key)}" type="button">＋ Add</button>`),
-      block("Goals", "◎", (deadlines.length || stepsDue.length) ? [
+    const cards = {
+      top3: () => `<section class="content-card">
+            <div class="card-header"><div><p class="section-kicker">TOP 3</p><h3 class="card-title">${key === todayKey ? "Today's" : "This day's"} priorities</h3></div></div>
+            <div class="day-pris">${top3}</div>
+          </section>`,
+      todos: () => `<section class="content-card">
+            <div class="card-header"><div><p class="section-kicker">TO-DO</p><h3 class="card-title">Everything else</h3></div><span class="soft-chip">${rec.todos.filter(t => t.done).length + (key === todayKey ? repDone : 0)}/${rec.todos.length + (key === todayKey ? reps.length : 0)}</span></div>
+            <div class="step-list">${repHtml}${todos}${!repHtml && !todos ? `<p class="day-empty">No to-dos yet.</p>` : ""}</div>
+            <form class="day-add" data-day-add><input class="text-control" name="todo" placeholder="Add a to-do and press Enter" autocomplete="off" /><button class="btn btn-primary btn-small" type="submit">Add</button><button class="btn btn-soft btn-small" data-action="rep-add" type="button" title="Add a repeating to-do">↻ Repeating</button></form>
+            <p class="form-hint" style="margin-top:6px">Unfinished to-dos and Top 3 move to the next day on their own.</p>
+          </section>`,
+      checkin: () => `<section class="content-card">
+            <div class="card-header"><div><p class="section-kicker">CHECK-IN</p><h3 class="card-title">How are you doing?</h3></div></div>
+            ${D.checkinCard(rec, D.wellPrefs(state), e)}
+          </section>`,
+      notes: () => `<section class="content-card">
+            <div class="card-header"><div><p class="section-kicker">NOTES</p><h3 class="card-title">Notes for the day</h3></div></div>
+            <textarea class="textarea-control day-notes" data-day-field="notes" rows="4" placeholder="Anything to remember">${e(rec.notes || "")}</textarea>
+          </section>`,
+      calendar: () => block("Calendar", "▦", events.length ? events.map(ev => ev.source === "synced" ? `<div class="day-row click-row" data-action="synced-info" data-id="${e(ev.id)}"><span class="event-dot" style="background:${e(ev.color)}"></span><div><b>${e(ev.title)}</b><small>${ev.time ? e(formatEventTime(ev.time)) + (ev.endTime ? "–" + e(formatEventTime(ev.endTime)) : "") + " · " : "All day · "}${e(ev.calName)}</small></div></div>` : `<div class="day-row click-row" data-action="edit-event" data-id="${e(ev.id)}"><span class="event-dot cat-${categoryClass(ev.category)}"></span><div><b>${e(ev.title)}</b><small>${ev.time ? e(formatEventTime(ev.time)) + " · " : ""}${e(ev.category)}</small></div></div>`).join("") : `<p class="day-empty">No events.</p>`, ` <button class="icon-text-button" data-action="add-event-on-date" data-date="${e(key)}" type="button">＋ Add</button>`),
+      goals: () => block("Goals", "◎", (deadlines.length || stepsDue.length) ? [
         ...deadlines.map(goal => `<div class="day-row click-row" data-action="open-goal" data-id="${e(goal.id)}"><span>🏁</span><div><b>${e(goal.title)}</b><small>Goal deadline · ${goalProgress(goal)}%</small></div></div>`),
         ...stepsDue.map(({ goal, step, late }) => `<div class="day-row ${step.done ? "done" : ""}"><button class="milestone-check ${step.done ? "checked" : ""}" data-action="toggle-step" data-goal="${e(goal.id)}" data-id="${e(step.id)}" type="button" aria-label="Toggle action step">${step.done ? "✓" : ""}</button><div class="click-row" data-action="open-goal" data-id="${e(goal.id)}"><b>${e(step.title)}</b><small>${late ? `<span class="late">Overdue · was due ${e(formatDate(step.due).replace(/, \d{4}$/, ""))}</span> · ` : ""}${e(goal.title)}</small></div></div>`)
       ].join("") : `<p class="day-empty">No action steps due.</p>`),
-      block("Money", "◈", moneyRows === null ? `<p class="day-empty">Set your balances in Money to see bills and moves here.</p>` : moneyRows.length ? moneyRows.map(r => `<div class="day-row ${r.done ? "done" : ""}">${r.manual ? `<input type="checkbox" class="day-money-check" data-maction="done" data-key="${e(r.key)}" ${r.done ? "checked" : ""} aria-label="Mark ${e(r.name)} done" />` : `<span>${r.kind === "income" ? "＋" : r.kind === "transfer" ? "⇄" : "−"}</span>`}<div><b>${e(r.name)}</b><small>${e(r.label)}${r.manual ? " · your move" : ""}</small></div><strong class="day-amt ${r.kind === "income" ? "in" : ""}">${e(r.amountText)}</strong></div>`).join("") : `<p class="day-empty">Nothing scheduled.</p>`, ` <button class="icon-text-button" data-route="money" type="button">Open</button>`),
-      block("Content", "✎", dayContent === null ? `<p class="day-empty">Loading…</p>` : dayContent.length ? dayContent.map(p => `<div class="day-row ${p.status === "Posted" ? "done" : ""}"><span>${p.icon}</span><a class="click-row" href="${e(p.href)}" style="flex:1;min-width:0;display:grid;color:inherit;text-decoration:none"><b>${e(p.title)}</b><small>${e(p.brandName)}${p.time ? " · " + e(formatEventTime(p.time)) : ""} · ${e(p.status)}</small></a>${p.status === "Posted" ? `<span class="soft-chip">Posted</span>` : `<button class="icon-text-button" data-action="content-posted" data-id="${e(p.id)}" type="button">Mark posted</button>`}</div>`).join("") : `<p class="day-empty">No posts scheduled.</p>`, ` <a class="icon-text-button" href="content.html">Open</a>`),
-      dayOrders && dayOrders.length ? block("Made by Mina orders", "◆", dayOrders.map(o => `<div class="day-row ${o.status === "Done" || o.status === "Shipped" ? "done" : ""}"><span>🧾</span><div class="click-row" data-route="business"><b>${e(o.item || "Order")}</b><small>${e(o.client || "")}${o.client ? " · " : ""}${e(o.status || "Pending")}</small></div></div>`).join("")) : "",
-      block("EndoChat", "🎙", endo === null ? `<p class="day-empty">Loading…</p>` : endo.length ? endo.map(x => `<a class="day-row ${x.done ? "done" : ""}" href="${e(x.href)}"><span>${x.icon}</span><div><b>${e(x.title)}</b><small>${e(x.detail)}</small></div></a>`).join("") : `<p class="day-empty">Nothing for EndoChat.</p>`),
-      (workoutOn(key) || mealsOn(key)) ? block("Health", "💪", [
+      money: () => block("Money", "◈", moneyRows === null ? `<p class="day-empty">Set your balances in Money to see bills and moves here.</p>` : moneyRows.length ? moneyRows.map(r => `<div class="day-row ${r.done ? "done" : ""}">${r.manual ? `<input type="checkbox" class="day-money-check" data-maction="done" data-key="${e(r.key)}" ${r.done ? "checked" : ""} aria-label="Mark ${e(r.name)} done" />` : `<span>${r.kind === "income" ? "＋" : r.kind === "transfer" ? "⇄" : "−"}</span>`}<div><b>${e(r.name)}</b><small>${e(r.label)}${r.manual ? " · your move" : ""}</small></div><strong class="day-amt ${r.kind === "income" ? "in" : ""}">${e(r.amountText)}</strong></div>`).join("") : `<p class="day-empty">Nothing scheduled.</p>`, ` <button class="icon-text-button" data-route="money" type="button">Open</button>`),
+      content: () => block("Content", "✎", dayContent === null ? `<p class="day-empty">Loading…</p>` : dayContent.length ? dayContent.map(p => `<div class="day-row ${p.status === "Posted" ? "done" : ""}"><span>${p.icon}</span><a class="click-row" href="${e(p.href)}" style="flex:1;min-width:0;display:grid;color:inherit;text-decoration:none"><b>${e(p.title)}</b><small>${e(p.brandName)}${p.time ? " · " + e(formatEventTime(p.time)) : ""} · ${e(p.status)}</small></a>${p.status === "Posted" ? `<span class="soft-chip">Posted</span>` : `<button class="icon-text-button" data-action="content-posted" data-id="${e(p.id)}" type="button">Mark posted</button>`}</div>`).join("") : `<p class="day-empty">No posts scheduled.</p>`, ` <a class="icon-text-button" href="content.html">Open</a>`),
+      business: () => dayOrders && dayOrders.length ? block("Made by Mina orders", "◆", dayOrders.map(o => `<div class="day-row ${o.status === "Done" || o.status === "Shipped" ? "done" : ""}"><span>🧾</span><div class="click-row" data-route="business"><b>${e(o.item || "Order")}</b><small>${e(o.client || "")}${o.client ? " · " : ""}${e(o.status || "Pending")}</small></div></div>`).join("")) : "",
+      endochat: () => block("EndoChat", "🎙", endo === null ? `<p class="day-empty">Loading…</p>` : endo.length ? endo.map(x => `<a class="day-row ${x.done ? "done" : ""}" href="${e(x.href)}"><span>${x.icon}</span><div><b>${e(x.title)}</b><small>${e(x.detail)}</small></div></a>`).join("") : `<p class="day-empty">Nothing for EndoChat.</p>`),
+      health: () => (workoutOn(key) || mealsOn(key)) ? block("Health", "💪", [
         workoutOn(key) ? (() => { const w = workoutOn(key); return `<div class="day-row ${w.done ? "done" : ""}">${w.type !== "Rest day" ? `<button class="milestone-check ${w.done ? "checked" : ""}" data-action="workout-toggle" data-date="${e(key)}" type="button" aria-label="Mark workout done">${w.done ? "✓" : ""}</button>` : `<span>😌</span>`}<div class="click-row" data-route="fitness"><b>${e(workoutLabel(w))}</b><small>${[w.time ? fmtWorkoutTime(w.time) : "", (w.exercises || []).map(x => x.name).slice(0, 3).join(", ")].filter(Boolean).map(e).join(" · ") || "Workout"}</small></div></div>`; })() : "",
         mealsOn(key) ? `<div class="day-row click-row" data-route="nutrition"><span>🥗</span><div><b>Meals</b><small>${HEALTH_SLOTS.filter(([s]) => mealsOn(key)[s]).map(([s, l]) => `${l}: ${e(mealsOn(key)[s])}`).join(" · ")}</small></div></div>` : ""
       ].join(""), ` <button class="icon-text-button" data-route="fitness" type="button">Open</button>`) : "",
-      showHabits ? block("Habits", "✓", state.habits.map(h => `<div class="day-row ${h.checks[wi] ? "done" : ""}"><button class="milestone-check ${h.checks[wi] ? "checked" : ""}" data-action="toggle-habit" data-id="${e(h.id)}" data-day="${wi}" type="button" aria-label="${e(h.name)}">${h.checks[wi] ? "✓" : ""}</button><div><b>${e(h.name)}</b><small>${e(h.mini || "")}</small></div></div>`).join("")) : ""
-    ].join("");
+      habits: () => state.habits.length ? block("Habits", "✓", habitsToday.length ? habitsToday.map(h => { const done = D.habitDone(h, key); const st = D.habitStreak(h); return `<div class="day-row ${done ? "done" : ""}"><button class="milestone-check ${done ? "checked" : ""}" data-action="toggle-habit" data-id="${e(h.id)}" data-date="${e(key)}" type="button" aria-label="${e(h.name)}">${done ? "✓" : ""}</button><div><b>${e(h.name)}</b><small>${e(h.mini || D.scheduleText(h))}</small></div>${st.current ? `<span class="hb-streak" title="Current streak">🔥 ${st.current}</span>` : ""}</div>`; }).join("") : `<p class="day-empty">Rest day for your habits.</p>`, ` <button class="icon-text-button" data-route="habits" type="button">Open</button>`) : ""
+    };
+    const isMain = k => (D.TODAY_CARDS.find(c => c[0] === k) || [])[2] === "main";
+    const shown = layout.order.filter(k => !layout.hidden.includes(k));
+    const mainHtml = shown.filter(isMain).map(k => cards[k]()).join("");
+    const sideHtml = shown.filter(k => !isMain(k)).map(k => cards[k]()).join("");
 
     return `
       <section class="day-head content-card">
         <button class="calendar-nav-button" data-action="day-shift" data-n="-1" type="button" aria-label="Previous day">‹</button>
         <div class="day-head-title"><p class="section-kicker">${key === todayKey ? "TODAY" : key === shiftKey(todayKey, 1) ? "TOMORROW" : key === shiftKey(todayKey, -1) ? "YESTERDAY" : "DAY VIEW"}</p><h3>${e(longDate(key))}</h3></div>
         <button class="calendar-nav-button" data-action="day-shift" data-n="1" type="button" aria-label="Next day">›</button>
-        <div class="day-head-tools">${key !== todayKey ? `<button class="btn btn-soft btn-small" data-action="day-today" type="button">Today</button>` : ""}<input type="date" class="date-control day-pick" id="day-pick" value="${e(key)}" aria-label="Pick a date" /><span class="soft-chip">${doneCount}/${totalCount} done</span></div>
+        <div class="day-head-tools">${key !== todayKey ? `<button class="btn btn-soft btn-small" data-action="day-today" type="button">Today</button>` : ""}<input type="date" class="date-control day-pick" id="day-pick" value="${e(key)}" aria-label="Pick a date" /><span class="soft-chip">${doneCount}/${totalCount} done</span><button class="btn btn-soft btn-small" data-action="today-layout" type="button" title="Choose and order Today's cards">⚙ Layout</button></div>
       </section>
-      <div class="day-grid">
-        <div class="day-main">
-          <section class="content-card">
-            <div class="card-header"><div><p class="section-kicker">TOP 3</p><h3 class="card-title">Today's priorities</h3></div></div>
-            <div class="day-pris">${top3}</div>
-          </section>
-          <section class="content-card">
-            <div class="card-header"><div><p class="section-kicker">TO-DO</p><h3 class="card-title">Everything else</h3></div><span class="soft-chip">${rec.todos.filter(t => t.done).length}/${rec.todos.length}</span></div>
-            ${carry.length ? `<button class="btn btn-soft btn-small day-carry" data-action="day-carry" type="button">↪ Bring over ${carry.length} unfinished from ${key === todayKey ? "yesterday" : "the day before"}</button>` : ""}
-            <div class="step-list">${todos || `<p class="day-empty">No to-dos yet.</p>`}</div>
-            <form class="day-add" data-day-add><input class="text-control" name="todo" placeholder="Add a to-do and press Enter" autocomplete="off" /><button class="btn btn-primary btn-small" type="submit">Add</button></form>
-          </section>
-        </div>
-        <aside class="day-side content-card">
+      <div class="day-grid ${sideHtml ? "" : "no-side"}">
+        <div class="day-main">${mainHtml || `<p class="day-empty">All main cards are hidden. Tap ⚙ Layout to show some.</p>`}</div>
+        ${sideHtml ? `<aside class="day-side content-card">
           <div class="card-header"><div><p class="section-kicker">FROM YOUR HQ</p><h3 class="card-title">Also on this day</h3></div></div>
-          ${hq}
-        </aside>
+          ${sideHtml}
+        </aside>` : ""}
       </div>`;
   }
 
@@ -2049,7 +2065,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     return `
       <section class="page">
         ${pageIntro(config.kicker, e(config.title), config.subtitle, `<div class="inline-actions"><button class="btn btn-secondary" data-action="edit-focus-heading" data-key="${e(key)}" type="button">✎ Edit heading</button><button class="btn btn-secondary" data-action="print-page" type="button">🖨 Print</button><button class="btn btn-primary" data-action="add-goal" data-category="${e(config.category)}" data-area="${e(area)}" type="button">＋ Add goal here</button></div>`)}
-        ${key === "fitness" ? renderFitness() : key === "nutrition" ? renderNutrition() : key === "selfcare" ? habitsSection() : ""}
+        ${key === "fitness" ? renderFitness() : key === "nutrition" ? renderNutrition() : key === "selfcare" ? habitsSection() : key === "wellness" ? D.trendsSection(state, e) : ""}
         <div class="focus-grid" style="margin-top:18px">${cards}</div>
         <div class="two-col" style="margin-top:18px">
           <section class="content-card">
@@ -2064,41 +2080,39 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       </section>`;
   }
 
+  function habitWeekRow(habit, ws) {
+    return DAYS.map((day, index) => {
+      const k = shiftKey(ws, index); const done = D.habitDone(habit, k); const rest = !D.scheduledOn(habit, k);
+      return `<button class="habit-day ${done ? "checked" : ""} ${rest ? "rest" : ""}" data-action="toggle-habit" data-id="${e(habit.id)}" data-date="${e(k)}" type="button" aria-label="${e(habit.name)}, ${day}: ${done ? "checked" : rest ? "rest day" : "not checked"}" title="${rest ? "Rest day" : ""}">${done ? "✓" : rest ? "·" : ""}</button>`;
+    }).join("");
+  }
   function habitsSection() {
-    const totalChecks = state.habits.reduce((sum, habit) => sum + habit.checks.filter(Boolean).length, 0);
-    const header = `<div class="week-label">Habit + gentle version</div>${DAYS.map(day => `<div class="week-label">${day}</div>`).join("")}`;
+    const ws = shiftKey(toDateKey(new Date()), -weekdayIndexMon(toDateKey(new Date())));
+    const weekChecks = state.habits.reduce((sum, h) => sum + D.habitWeekProgress(h).done, 0);
+    const header = `<div class="week-label">Habit · schedule</div>${DAYS.map(day => `<div class="week-label">${day}</div>`).join("")}`;
     const rows = state.habits.map(habit => `
-      <div class="habit-name"><strong>${e(habit.name)}</strong><span>${e(habit.mini)} · ${e(habit.target)}</span></div>
-      ${DAYS.map((day, index) => `<button class="habit-day ${habit.checks[index] ? "checked" : ""}" data-action="toggle-habit" data-id="${e(habit.id)}" data-day="${index}" type="button" aria-label="${e(habit.name)}, ${day}: ${habit.checks[index] ? "checked" : "not checked"}">${habit.checks[index] ? "✓" : ""}</button>`).join("")}`).join("");
+      <div class="habit-name"><strong>${e(habit.name)}</strong><span>${e(D.scheduleText(habit))}${habit.mini ? ` · ${e(habit.mini)}` : ""}</span></div>
+      ${habitWeekRow(habit, ws)}`).join("");
+    const cards = state.habits.map(habit => {
+      const st = D.habitStreak(habit); const wk = D.habitWeekProgress(habit);
+      return `<article class="hb-card">
+        <div class="hb-card-head"><div><h4>${e(habit.name)}</h4><p>${e(D.scheduleText(habit))}${habit.mini ? ` · low-energy: ${e(habit.mini)}` : ""}</p></div><button class="icon-text-button" data-action="edit-habit" data-id="${e(habit.id)}" type="button">Edit</button></div>
+        <div class="hb-stats"><span><b>🔥 ${st.current}</b> ${st.unit} streak</span><span><b>${st.best}</b> best</span><span><b>${wk.done}/${wk.goal}</b> this week</span></div>
+        <div class="hb-dots" aria-label="Last 30 days">${D.habitDots(habit)}</div>
+      </article>`;
+    }).join("");
     return `
       <section class="habit-panel" style="margin-top:18px">
-        <div class="habit-head"><div><p class="section-kicker">HABIT TRACKER</p><h3 class="card-title">Small rituals still count</h3></div><div class="inline-actions"><span class="soft-chip">${totalChecks} check-ins</span><button class="btn btn-soft btn-small" data-action="add-habit" type="button">＋ New habit</button></div></div>
+        <div class="habit-head"><div><p class="section-kicker">HABIT TRACKER</p><h3 class="card-title">Small rituals still count</h3></div><div class="inline-actions"><span class="soft-chip">${weekChecks} check-ins this week</span><button class="btn btn-soft btn-small" data-action="add-habit" type="button">＋ New habit</button></div></div>
         <div class="week-strip">${header}${rows}</div>
-        <p class="habit-footnote">No penalties for missed days, only useful information about what worked. ${state.habits.length ? `<button class="link-button" data-action="edit-habit" data-id="${e(state.habits[0].id)}" type="button">Edit habits</button>` : ""}</p>
-        <div class="compact-list" style="margin-top:10px">${state.habits.map(habit => `<article class="compact-item"><div class="next-icon">✓</div><div><h4>${e(habit.name)}</h4><p>${e(habit.mini)}</p></div><button class="icon-text-button" data-action="edit-habit" data-id="${e(habit.id)}" type="button">Edit</button></article>`).join("")}</div>
+        <p class="habit-footnote">· = rest day. Rest days never break a streak, and missed days are just information.</p>
+        <div class="hb-cards">${cards}</div>
+        <p class="habit-footnote"><i class="hb-dot done"></i> done <i class="hb-dot miss"></i> missed <i class="hb-dot rest"></i> rest day · last 30 days</p>
       </section>`;
   }
 
   function renderHabits() {
-    const totalChecks = state.habits.reduce((sum, habit) => sum + habit.checks.filter(Boolean).length, 0);
-    const header = `<div class="week-label">Habit + gentle version</div>${DAYS.map(day => `<div class="week-label">${day}</div>`).join("")}`;
-    const rows = state.habits.map(habit => `
-      <div class="habit-name"><strong>${e(habit.name)}</strong><span>${e(habit.mini)} · ${e(habit.target)}</span></div>
-      ${DAYS.map((day, index) => `<button class="habit-day ${habit.checks[index] ? "checked" : ""}" data-action="toggle-habit" data-id="${e(habit.id)}" data-day="${index}" type="button" aria-label="${e(habit.name)}, ${day}: ${habit.checks[index] ? "checked" : "not checked"}">${habit.checks[index] ? "✓" : ""}</button>`).join("")}`).join("");
-
-    return `
-      <section class="page">
-        ${pageIntro("CONTINUE, DON'T RESTART", "Habit check-ins ✓", "Tap any day you showed up. Skip days, change habits, and come back whenever you need. No streak pressure.", `<button class="btn btn-primary" data-action="add-habit" type="button">＋ New habit</button>`)}
-        <section class="habit-panel">
-          <div class="habit-head"><div><p class="section-kicker">YOUR STARTER WEEK</p><h3 class="card-title">Small rituals still count</h3></div><span class="soft-chip">${totalChecks} check-ins</span></div>
-          <div class="week-strip">${header}${rows}</div>
-          <p class="habit-footnote">You checked in ${totalChecks} times this week. There are no penalties for missed days, only useful information about what worked.</p>
-        </section>
-        <section class="content-card" style="margin-top:18px">
-          <div class="card-header"><div><p class="section-kicker">LOW ENERGY IS ALLOWED</p><h3 class="card-title">Your mini versions</h3></div></div>
-          <div class="compact-list">${state.habits.map(habit => `<article class="compact-item"><div class="next-icon">✓</div><div><h4>${e(habit.name)}</h4><p>${e(habit.mini)}</p></div><button class="icon-text-button" data-action="edit-habit" data-id="${e(habit.id)}" type="button">Edit</button></article>`).join("")}</div>
-        </section>
-      </section>`;
+    return `<section class="page">${pageIntro("CONTINUE, DON'T RESTART", "Habit check-ins ✓", "Tap any day you showed up. Rest days never break a streak.", `<button class="btn btn-primary" data-action="add-habit" type="button">＋ New habit</button>`)}${habitsSection()}</section>`;
   }
 
   function monthlyRecord() {
@@ -2565,7 +2579,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
   }
   function habitsPrint(blank) {
     const habits = state.habits;
-    return `<h2 class="pr-sub">Habit tracker</h2><table class="pr-table pr-habits"><thead><tr><th>Habit</th>${DAYS.map(d => `<th>${e(d)}</th>`).join("")}</tr></thead><tbody>${(habits.length ? habits : [{ name: "" }, { name: "" }, { name: "" }]).map(h => `<tr><td>${blank && !habits.length ? "" : `<b>${e(h.name)}</b>${h.mini ? `<br /><small>${e(h.mini)}</small>` : ""}`}</td>${DAYS.map((d, i) => `<td class="c">${PR_BOX(!blank && h.checks?.[i])}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+    return `<h2 class="pr-sub">Habit tracker</h2><table class="pr-table pr-habits"><thead><tr><th>Habit</th>${DAYS.map(d => `<th>${e(d)}</th>`).join("")}</tr></thead><tbody>${(habits.length ? habits : [{ name: "" }, { name: "" }, { name: "" }]).map(h => `<tr><td>${blank && !habits.length ? "" : `<b>${e(h.name)}</b>${h.mini ? `<br /><small>${e(h.mini)}</small>` : ""}`}</td>${DAYS.map((d, i) => `<td class="c">${PR_BOX(!blank && h.log && D.habitDone(h, shiftKey(shiftKey(toDateKey(new Date()), -weekdayIndexMon(toDateKey(new Date()))), i)))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   }
   function visionPrintHtml(blank) {
     const cards = visionCards().map(v => `<div class="pr-card"><h4>${e(v.icon || "")} ${e(v.area || "Intention")}</h4>${blank ? prLines(3) : `<p><b>${e(v.title)}</b></p>${v.intention ? `<p>${e(v.intention)}</p>` : ""}`}</div>`).join("");
@@ -2773,7 +2787,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
   function renderReview() {
     const completedGoals = state.goals.filter(goalDone).length;
     const savings = state.funds.reduce((sum, fund) => sum + fundSaved(fund), 0);
-    const habitChecks = state.habits.reduce((sum, habit) => sum + habit.checks.filter(Boolean).length, 0);
+    const habitChecks = state.habits.reduce((sum, habit) => sum + Object.keys(habit.log || {}).length, 0);
     const milestones = Object.values(state.milestones).flat();
     const completedMilestones = milestones.filter(item => item.done).length;
     const review = state.reflections.review;
@@ -2849,6 +2863,10 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     const full = field.full ? " full" : "";
     if (field.type === "checkbox") {
       return `<label class="form-group full check-row"><input type="checkbox" name="${e(field.name)}" value="1" ${field.value ? "checked" : ""} /><span>${e(field.label)}</span></label>`;
+    }
+    if (field.type === "weekdays") {
+      const on = Array.isArray(field.value) ? field.value : [];
+      return `<div class="form-group full"><span class="form-label">${e(field.label)}</span><div class="weekday-picks">${DAYS.map((d, i) => `<label class="weekday-pick"><input type="checkbox" name="${e(field.name)}_${i}" value="1" ${on.includes(i) ? "checked" : ""} /><span>${d}</span></label>`).join("")}</div></div>`;
     }
     if (field.type === "note") {
       return `<p class="form-group full form-hint">${e(field.label)}</p>`;
@@ -3178,19 +3196,108 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     });
   }
 
+  function prepDaily() {
+    try {
+      let changed = false;
+      if (!Array.isArray(state.repeatTodos)) { state.repeatTodos = []; }
+      state.habits.forEach(h => { const had = Boolean(h.log); D.normalizeHabit(h); if (!had) changed = true; });
+      const moved = D.rollover(state, dayRecord, uid);
+      if (moved || changed || state.lastRollover) saveData(moved ? `↪ ${moved} unfinished item${moved === 1 ? "" : "s"} rolled over to today` : "");
+    } catch (err) { console.warn("Daily prep", err); }
+  }
+  let lastDayCheck = toDateKey(new Date());
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || !appOpen || !state) return;
+    const t = toDateKey(new Date());
+    if (t !== lastDayCheck) { lastDayCheck = t; dayKey = t; prepDaily(); render(); }
+  });
+
+  function repeatModal(r = null) {
+    const editing = Boolean(r);
+    const labels = D.REPEAT_LABELS;
+    openModal({
+      title: editing ? "Edit repeating to-do" : "New repeating to-do",
+      kicker: "↻ COMES BACK ON ITS OWN",
+      submitLabel: editing ? "Save" : "Add",
+      fields: [
+        { name: "title", label: "To-do", value: r?.title || "", full: true, placeholder: "e.g. Take out the trash" },
+        { name: "freq", label: "Repeats", type: "select", options: Object.values(labels), value: labels[r?.freq || "weekly"] },
+        { name: "weekday", label: "Day (for Weekly)", type: "select", options: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], value: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][Number(r?.weekday ?? weekdayIndexMon(toDateKey(new Date())))] },
+        { name: "monthday", label: "Day of the month (for Monthly)", type: "number", min: 1, max: 31, value: r?.monthday || new Date().getDate(), required: false },
+        { name: "start", label: "Starting", type: "date", value: r?.start || toDateKey(new Date()) },
+        { type: "note", label: "If you miss one, it stays on Today as overdue until you tick it. It never piles up." },
+        ...(editing ? [{ name: "remove", label: "Delete this repeating to-do", type: "checkbox", value: false }] : [])
+      ],
+      onSubmit: v => {
+        if (!Array.isArray(state.repeatTodos)) state.repeatTodos = [];
+        if (editing && v.remove) { state.repeatTodos = state.repeatTodos.filter(x => x.id !== r.id); saveData("Repeating to-do deleted"); closeModal(); render(); return; }
+        const freq = Object.keys(labels).find(k => labels[k] === v.freq) || "weekly";
+        const rec = { ...(r || {}), id: r?.id || uid("rep"), title: v.title.trim(), freq, weekday: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].indexOf(v.weekday), monthday: Math.min(31, Math.max(1, Number(v.monthday) || 1)), start: v.start || toDateKey(new Date()) };
+        if (editing && (r.start !== rec.start || r.freq !== rec.freq)) { rec.lastDone = null; delete rec.prevDone; }
+        if (editing) state.repeatTodos = state.repeatTodos.map(x => x.id === r.id ? rec : x); else state.repeatTodos.push(rec);
+        saveData(editing ? "Saved" : "Repeating to-do added"); closeModal(); render();
+      }
+    });
+  }
+
+  function todayLayoutModal() {
+    const l = D.todayLayout(state);
+    const names = Object.fromEntries(D.TODAY_CARDS.map(c => [c[0], c]));
+    const row = (k, i) => `<div class="layout-row"><label class="check-row"><input type="checkbox" name="show_${k}" value="1" ${l.hidden.includes(k) ? "" : "checked"} /><span>${e(names[k][1])}</span></label><small>${names[k][2] === "main" ? "main column" : "side column"}</small><span class="layout-move"><button class="icon-text-button" data-action="layout-move" data-k="${k}" data-n="-1" type="button" ${i === 0 ? "disabled" : ""} aria-label="Move up">▲</button><button class="icon-text-button" data-action="layout-move" data-k="${k}" data-n="1" type="button" ${i === l.order.length - 1 ? "disabled" : ""} aria-label="Move down">▼</button></span></div>`;
+    const wasOpen = !modalBackdrop.hidden;
+    if (wasOpen) { modalForm.querySelectorAll("input[type=checkbox][name^=show_]").forEach(cb => { const k = cb.name.slice(5); if (cb.checked) l.hidden = l.hidden.filter(x => x !== k); else if (!l.hidden.includes(k)) l.hidden.push(k); }); state.todayLayout = l; }
+    openModal({
+      title: "Today layout", kicker: "CHOOSE YOUR CARDS", submitLabel: "Save layout",
+      fields: [{ type: "note", label: "Tick the cards you want on Today. Use ▲ ▼ to change the order. Main cards sit on the left, the rest go in “Also on this day”." }],
+      onSubmit: v => {
+        l.hidden = D.TODAY_CARDS.map(c => c[0]).filter(k => !v[`show_${k}`]);
+        state.todayLayout = l; saveData("Today layout saved"); closeModal(); render();
+      }
+    });
+    modalForm.insertAdjacentHTML("afterbegin", `<div class="form-group full layout-list">${l.order.map(row).join("")}<button class="link-button" data-action="layout-reset" type="button">Reset to the original layout</button></div>`);
+  }
+
+  function checkinPrefsModal() {
+    const p = D.wellPrefs(state);
+    openModal({
+      title: "Check-in goals", kicker: "WATER & SLEEP", submitLabel: "Save",
+      fields: [
+        { name: "bottleOz", label: "Bottle size (oz)", type: "number", min: 4, max: 128, value: p.bottleOz },
+        { name: "bottleGoal", label: "Bottles per day goal", type: "number", min: 1, max: 20, value: p.bottleGoal },
+        { name: "sleepGoal", label: "Sleep goal (hours)", type: "number", min: 4, max: 12, step: 0.5, value: p.sleepGoal },
+        { type: "note", label: `Your goal is ${p.bottleGoal * p.bottleOz} oz of water a day right now.` }
+      ],
+      onSubmit: v => { p.bottleOz = Number(v.bottleOz) || 32; p.bottleGoal = Number(v.bottleGoal) || 2; p.sleepGoal = Number(v.sleepGoal) || 8; saveData("Goals saved"); closeModal(); render(); }
+    });
+  }
+
   function habitModal(habit = null) {
     const editing = Boolean(habit);
+    const sch = habit?.schedule || { type: "daily", times: 3, days: [] };
+    const typeLabels = { daily: "Every day", days: "Certain days of the week", times: "A number of times per week" };
     openModal({
       title: editing ? "Edit habit" : "New gentle habit",
       kicker: "SMALL ENOUGH TO REPEAT",
       submitLabel: editing ? "Save habit" : "Add habit",
       fields: [
         { name: "name", label: "Habit name", value: habit?.name || "", full: true },
-        { name: "target", label: "Gentle weekly target", value: habit?.target || "3 times this week", full: true },
-        { name: "mini", label: "Low-energy version", value: habit?.mini || "", full: true, hint: "What still counts on a hard day?" }
+        { name: "mini", label: "Low-energy version", value: habit?.mini || "", full: true, required: false, hint: "What still counts on a hard day?" },
+        { name: "type", label: "Schedule", type: "select", options: Object.values(typeLabels), value: typeLabels[sch.type] || typeLabels.daily, full: true },
+        { name: "days", label: "Which days (for \"Certain days\")", type: "weekdays", value: sch.days },
+        { name: "times", label: "Times per week (for \"A number of times\")", type: "number", min: 1, max: 7, value: sch.times || 3, required: false },
+        { type: "note", label: "Days that aren't on the schedule are rest days. They never break your streak." },
+        ...(editing ? [{ name: "remove", label: "Delete this habit", type: "checkbox", value: false }] : [])
       ],
       onSubmit: values => {
-        const record = { id: habit?.id || uid("habit"), name: values.name.trim(), target: values.target.trim(), mini: values.mini.trim(), checks: habit?.checks || [false, false, false, false, false, false, false] };
+        if (editing && values.remove) {
+          if (!window.confirm(`Delete “${habit.name}” and its history?`)) return;
+          state.habits = state.habits.filter(h => h.id !== habit.id); saveData("Habit deleted"); closeModal(); render(); return;
+        }
+        const type = Object.keys(typeLabels).find(k => typeLabels[k] === values.type) || "daily";
+        const days = [0, 1, 2, 3, 4, 5, 6].filter(i => values[`days_${i}`]);
+        if (type === "days" && !days.length) { showToast("Pick at least one day"); return; }
+        const record = D.normalizeHabit({ ...(habit || {}), id: habit?.id || uid("habit"), name: values.name.trim(), mini: (values.mini || "").trim(), schedule: { type, days, times: Math.min(7, Math.max(1, Number(values.times) || 3)) }, log: habit?.log || {}, created: habit?.created || toDateKey(new Date()) });
+        delete record.target;
         if (editing) state.habits = state.habits.map(item => item.id === habit.id ? record : item);
         else state.habits.push(record);
         saveData(editing ? "Habit updated" : "Habit added");
@@ -3199,6 +3306,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       }
     });
   }
+
 
   function exportBackup() {
     const payload = JSON.stringify({ exportedAt: new Date().toISOString(), app: "Mina HQ", section: "vision", data: state }, null, 2);
@@ -3420,6 +3528,15 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     if (action === "push-test") { pushNowSnapshot(true).then(() => sendTest()).then(r => showToast(r?.sent ? `Test sent to ${r.sent} device${r.sent === 1 ? "" : "s"}` : "No devices are turned on yet")).catch(err => showToast(err.message)); return; }
     if (action === "day-shift") { dayKey = shiftKey(dayKey || toDateKey(new Date()), Number(actionButton.dataset.n)); render(); return; }
     if (action === "day-today") { dayKey = toDateKey(new Date()); render(); return; }
+    if (action === "rep-add") { repeatModal(); return; }
+    if (action === "rep-edit") { repeatModal((state.repeatTodos || []).find(r => r.id === actionButton.dataset.id)); return; }
+    if (action === "rep-toggle") { const r = (state.repeatTodos || []).find(x => x.id === actionButton.dataset.id); if (r) { const done = D.tickRepeat(r); saveData(done ? "Done ✓ See you next time" : ""); render(); } return; }
+    if (action === "today-layout") { todayLayoutModal(); return; }
+    if (action === "layout-move") { const l = D.todayLayout(state); const k = actionButton.dataset.k, n = Number(actionButton.dataset.n); const i = l.order.indexOf(k), j = i + n; if (i >= 0 && j >= 0 && j < l.order.length) { [l.order[i], l.order[j]] = [l.order[j], l.order[i]]; state.todayLayout = l; saveData(""); todayLayoutModal(); } return; }
+    if (action === "layout-reset") { state.todayLayout = JSON.parse(JSON.stringify(D.LAYOUT_DEFAULT)); saveData("Today layout reset"); todayLayoutModal(); return; }
+    if (action === "ci-set") { const rec = dayRecord(dayKey || toDateKey(new Date()), true); const f = actionButton.dataset.f, v = Number(actionButton.dataset.v); rec[f] = rec[f] === v ? 0 : v; saveData(""); render(); return; }
+    if (action === "ci-water") { const rec = dayRecord(dayKey || toDateKey(new Date()), true); rec.water = Math.max(0, Math.min(20, (Number(rec.water) || 0) + Number(actionButton.dataset.n))); const p = D.wellPrefs(state); saveData(rec.water === p.bottleGoal && Number(actionButton.dataset.n) > 0 ? "💧 Water goal reached!" : ""); render(); return; }
+    if (action === "ci-prefs") { checkinPrefsModal(); return; }
     if (action.startsWith("day-")) {
       const rec = dayRecord(dayKey || toDateKey(new Date()), true);
       const todo = rec.todos.find(t => t.id === actionButton.dataset.id);
@@ -3440,7 +3557,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
         items.forEach(title => rec.todos.push({ id: uid("todo"), title, done: false, from: prevKey }));
         saveData(`${items.length} brought over`);
       }
-      if (action === "day-scale") { const k = actionButton.dataset.k, v = Number(actionButton.dataset.v); rec[k] = rec[k] === v ? 0 : v; saveData(""); }
+      if (action === "day-scale-unused") { const k = actionButton.dataset.k, v = Number(actionButton.dataset.v); rec[k] = rec[k] === v ? 0 : v; saveData(""); }
       render();
       return;
     }
@@ -3581,10 +3698,12 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     }
     if (action === "toggle-habit") {
       const habit = state.habits.find(item => item.id === actionButton.dataset.id);
-      const day = Number(actionButton.dataset.day);
-      if (habit && Number.isInteger(day)) {
-        habit.checks[day] = !habit.checks[day];
-        saveData("");
+      const date = actionButton.dataset.date;
+      if (habit && date) {
+        if (date > toDateKey(new Date())) { showToast("You can check in on that day when it comes"); return; }
+        D.toggleHabit(habit, date);
+        const st = D.habitStreak(habit);
+        saveData(D.habitDone(habit, date) && st.current > 1 ? `🔥 ${st.current}-${st.unit.replace(/s$/, "")} streak` : "");
         render();
       }
     }
@@ -3882,6 +4001,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       setStatus("offline");
       retryTimer = setTimeout(pushNow, 15000);
     }
+    prepDaily();
     await loadMoney();
     initSync({
       getState: () => state,

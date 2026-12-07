@@ -63,3 +63,12 @@ export async function savePrivate(table, value) {
   if (error) throw error;
   return updated_at;
 }
+
+// True when timestamp a is later than b. Compares parsed dates, since Postgres and
+// JavaScript write the same instant in different text formats.
+const toMs = v => Date.parse(String(v || "").replace(/(\.\d{3})\d+/, "$1"));
+export function isNewer(a, b) {
+  const ta = toMs(a), tb = toMs(b);
+  if (Number.isNaN(ta)) return false;
+  return Number.isNaN(tb) || ta > tb;
+}

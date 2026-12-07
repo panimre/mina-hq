@@ -3206,10 +3206,14 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     } catch (err) { console.warn("Daily prep", err); }
   }
   let lastDayCheck = toDateKey(new Date());
-  document.addEventListener("visibilitychange", () => {
+  document.addEventListener("visibilitychange", async () => {
     if (document.visibilityState !== "visible" || !appOpen || !state) return;
     const t = toDateKey(new Date());
-    if (t !== lastDayCheck) { lastDayCheck = t; dayKey = t; prepDaily(); render(); }
+    if (t !== lastDayCheck) {
+      lastDayCheck = t; dayKey = t;
+      await pullRemote(); // get the latest copy first, so the new-day roll-over doesn't overwrite other devices' changes
+      prepDaily(); render();
+    }
   });
 
   function repeatModal(r = null) {

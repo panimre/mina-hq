@@ -1,6 +1,6 @@
 // Mina HQ · Money: Weekly Plan, Bills list, Savings funds, Balances.
 // Everything is projected forward from your starting balances and your Bills list.
-import { loadPrivate, savePrivate, currentUser } from "./db.js";
+import { loadPrivate, savePrivate, currentUser, isNewer } from "./db.js";
 
 const TABLE = "hq_money";
 const KEYS = ["B", "E", "M", "S", "A", "C"];
@@ -22,6 +22,7 @@ let tab = "week";
 let weekIndex = null;
 let cache = null; // projection cache
 let syncTimer = null, syncing = false, again = false, dirty = false, cacheKey = "mina-hq-money-cache";
+let remoteAt = "";
 
 // ---------- starter Bills list (from the Nov 14 plan) ----------
 const m = (id, name, amount, account, day, extra = {}) => ({ id, name, kind: "bill", amount, account, freq: "monthly", day, start: "2026-11-01", ...extra });
@@ -228,6 +229,7 @@ export async function loadMoney() {
   try {
     const row = await loadPrivate(TABLE);
     data = row?.data && Array.isArray(row.data.items) ? normalize(row.data) : null;
+    remoteAt = row?.updated_at || "";
     if (!data) { data = readCache() || blank(); await pushNow(); }
     writeCache();
   } catch (error) {
@@ -251,14 +253,14 @@ function save(message) {
   dirty = true;
   ctx?.setStatus("saving");
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(pushNow, 700);
+  syncTimer = setTimeout(() => { syncTimer = null; pushNow(); }, 700);
   if (message) ctx?.showToast(message);
   ctx?.render();
 }
 async function pushNow() {
   if (syncing) { again = true; return; }
   syncing = true; dirty = false;
-  try { await savePrivate(TABLE, data); ctx?.setStatus(dirty ? "saving" : "synced"); }
+  try { remoteAt = await savePrivate(TABLE, data); ctx?.setStatus(dirty ? "saving" : "synced"); }
   catch (error) { dirty = true; ctx?.setStatus("offline"); setTimeout(pushNow, 15000); }
   finally { syncing = false; if (again) { again = false; pushNow(); } }
 }
@@ -266,6 +268,22 @@ window.addEventListener("beforeunload", event => { if (dirty) { pushNow(); event
 
 // ---------- rendering ----------
 export function mountMoney(context) { ctx = context; }
+
+// Pull money changes made on another device. Skips while this copy has unsaved edits.
+// Returns true if the data changed.
+export async function refreshMoney() {
+  if (!data || dirty || syncing || syncTimer) return false;
+  try {
+    const row = await loadPrivate(TABLE);
+    if (!row?.data || !Array.isArray(row.data.items) || !isNewer(row.updated_at, remoteAt)) return false;
+    data = normalize(row.data);
+    remoteAt = row.updated_at;
+    writeCache();
+    cache = null;
+    weekIndex = null;
+    return true;
+  } catch (error) { return false; }
+}
 
 function weekIdx(day) {
   const p = project();

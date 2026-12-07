@@ -1,6 +1,6 @@
 // Fitness + Nutrition weekly planners. Stored in their own docs ("fitness", "nutrition")
 // so everyday saves of the main HQ data stay small.
-import { loadDoc, saveDoc } from "./db.js";
+import { loadDoc, saveDoc, isNewer } from "./db.js";
 
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" }[c]));
 const pad = n => String(n).padStart(2, "0");
@@ -15,28 +15,63 @@ const SLOTS = [["b", "Breakfast"], ["l", "Lunch"], ["d", "Dinner"], ["s", "Snack
 
 let ctx = { render: () => {}, openModal: () => {}, closeModal: () => {}, showToast: () => {}, onChange: () => {}, burstAt: () => {} };
 let fitness = { goal: { workouts: 4, minutes: 150 }, days: {} };
-let nutrition = { days: {}, saved: [], grocery: {} };
+let nutrition = { days: {}, saved: [], grocery: {}, pantry: [] };
+let pantryFilter = "all";
+const PANTRY_CATS = ["Produce", "Dairy & eggs", "Meat & seafood", "Bread & grains", "Pantry staples", "Spices & sauces", "Frozen", "Snacks", "Drinks", "Household", "Other"];
+const PSTAT = [["in", "In"], ["low", "Low"], ["out", "Out"]];
 let loaded = false;
 let week = "";
 const timers = {};
+const inFlight = { fitness: 0, nutrition: 0 };
+const remoteAt = { fitness: "", nutrition: "" };
 
 function blankDay() { return { type: "", time: "", mins: "", notes: "", done: false, exercises: [] }; }
+
+function applyDoc(which, doc) {
+  const d = doc?.data || null;
+  if (which === "fitness" && d) fitness = { goal: { workouts: 4, minutes: 150, ...(d.goal || {}) }, days: d.days || {} };
+  if (which === "nutrition" && d) nutrition = { days: d.days || {}, saved: d.saved || [], grocery: d.grocery || {}, pantry: Array.isArray(d.pantry) ? d.pantry : [] };
+  remoteAt[which] = doc?.updated_at || remoteAt[which];
+}
 
 export async function loadHealth() {
   try {
     const [fd, nd] = await Promise.all([loadDoc("fitness"), loadDoc("nutrition")]);
-    const f = fd?.data || null, n = nd?.data || null;
-    if (f) fitness = { goal: { workouts: 4, minutes: 150, ...(f.goal || {}) }, days: f.days || {} };
-    if (n) nutrition = { days: n.days || {}, saved: n.saved || [], grocery: n.grocery || {} };
+    applyDoc("fitness", fd);
+    applyDoc("nutrition", nd);
   } catch (err) { console.warn("Health data not loaded", err); }
   loaded = true;
 }
 export function healthLoaded() { return loaded; }
 
+// Pull fitness/nutrition changes made on another device. Skips a doc that has
+// unsaved edits here, so an old copy never overwrites newer work. Returns true if anything changed.
+export async function refreshHealth() {
+  if (!loaded) return false;
+  let changed = false;
+  for (const which of ["fitness", "nutrition"]) {
+    if (timers[which] || inFlight[which]) continue;
+    try {
+      const doc = await loadDoc(which);
+      if (doc?.data && isNewer(doc.updated_at, remoteAt[which])) {
+        applyDoc(which, doc);
+        changed = true;
+      }
+    } catch (err) { /* keep the copy on this device */ }
+  }
+  return changed;
+}
+
 function persist(which) {
   clearTimeout(timers[which]);
-  timers[which] = setTimeout(() => {
-    saveDoc(which, which === "fitness" ? fitness : nutrition).catch(err => ctx.showToast("Couldn't save. Check your connection."));
+  timers[which] = setTimeout(async () => {
+    timers[which] = null;
+    inFlight[which]++;
+    try {
+      remoteAt[which] = await saveDoc(which, which === "fitness" ? fitness : nutrition);
+    } catch (err) {
+      ctx.showToast("Couldn't save. Check your connection.");
+    } finally { inFlight[which]--; }
   }, 600);
   ctx.onChange();
 }
@@ -202,8 +237,46 @@ export function renderNutrition() {
       <div class="button-row" style="margin:0 0 10px"><button class="btn btn-soft btn-small" data-h="groc-fill" type="button">＋ From this week's meals</button>${list.some(i => i.done) ? `<button class="btn btn-soft btn-small" data-h="groc-clear" type="button">Clear checked</button>` : ""}</div>
       <div class="np-groc-list">${groc || `<p class="day-empty">Nothing yet. Fill it from your planned meals or add items below.</p>`}</div>
       <form class="day-add" data-h-form="groc"><input class="text-control" name="item" placeholder="Add an item and press Enter" autocomplete="off" /><button class="btn btn-primary btn-small" type="submit">Add</button></form>
+      <p class="form-hint" style="margin-top:6px">Checking off an item marks it <b>In</b> in your pantry.</p>
     </section>
-  </div>`;
+  </div>
+  ${renderPantry()}`;
+}
+
+function renderPantry() {
+  const items = nutrition.pantry || [];
+  const counts = { in: 0, low: 0, out: 0 }; items.forEach(p => { counts[p.status] = (counts[p.status] || 0) + 1; });
+  const shown = items.filter(p => pantryFilter === "all" || p.status === pantryFilter);
+  const groups = PANTRY_CATS.map(cat => [cat, shown.filter(p => (p.cat || "Other") === cat).sort((a, b) => a.name.localeCompare(b.name))]).filter(([, list]) => list.length);
+  const need = items.filter(p => p.status !== "in").length;
+  const row = p => `<div class="pt-row st-${p.status}">
+      <button class="pt-name" data-h="pantry-edit" data-id="${esc(p.id)}" type="button">${esc(p.name)}</button>
+      <span class="pt-seg" role="group" aria-label="${esc(p.name)} status">${PSTAT.map(([k, l]) => `<button class="pt-st ${p.status === k ? "on" : ""} pt-${k}" data-h="pantry-set" data-id="${esc(p.id)}" data-st="${k}" type="button" aria-pressed="${p.status === k}">${l}</button>`).join("")}</span>
+    </div>`;
+  return `<section class="content-card" style="margin-top:18px" id="pantry">
+    <div class="card-header"><div><p class="section-kicker">PANTRY</p><h3 class="card-title">What's in the kitchen</h3></div>
+      <div class="inline-actions"><span class="soft-chip">${counts.in} in · ${counts.low} low · ${counts.out} out</span><button class="btn btn-primary btn-small" data-h="pantry-groc" type="button" ${need ? "" : "disabled"}>＋ Add Low & Out to grocery list${need ? ` (${need})` : ""}</button></div></div>
+    <p class="card-subtitle">Tap In, Low or Out as things run low. When meals add ingredients to your grocery list, anything marked <b>In</b> is skipped.</p>
+    <div class="pt-tools">
+      <div class="calendar-view-toggle">${[["all", "All"], ["low", "Low"], ["out", "Out"], ["in", "In"]].map(([k, l]) => `<button class="calendar-view-button ${pantryFilter === k ? "active" : ""}" data-h="pantry-filter" data-f="${k}" type="button">${l}</button>`).join("")}</div>
+      <form class="day-add pt-add" data-h-form="pantry"><input class="text-control" name="item" placeholder="Add a pantry item" autocomplete="off" /><select class="select-control" name="cat" aria-label="Category">${PANTRY_CATS.map(c => `<option>${esc(c)}</option>`).join("")}</select><button class="btn btn-primary btn-small" type="submit">Add</button></form>
+    </div>
+    ${items.length ? "" : `<div class="button-row" style="margin-top:10px"><button class="btn btn-soft btn-small" data-h="pantry-starter" type="button">Start with common staples</button></div>`}
+    <div class="pt-groups">${groups.map(([cat, list]) => `<div class="pt-group"><h4>${esc(cat)} <small>${list.length}</small></h4>${list.map(row).join("")}</div>`).join("") || (items.length ? `<p class="day-empty">Nothing marked ${esc(pantryFilter)}.</p>` : `<p class="day-empty">Your pantry is empty. Add what you keep on hand, or start with common staples.</p>`)}</div>
+  </section>`;
+}
+const STARTER_PANTRY = [["Eggs", "Dairy & eggs"], ["Milk", "Dairy & eggs"], ["Butter", "Dairy & eggs"], ["Cheese", "Dairy & eggs"], ["Bread", "Bread & grains"], ["Rice", "Bread & grains"], ["Pasta", "Bread & grains"], ["Oats", "Bread & grains"], ["Chicken breast", "Meat & seafood"], ["Ground turkey", "Meat & seafood"], ["Onions", "Produce"], ["Garlic", "Produce"], ["Bananas", "Produce"], ["Spinach", "Produce"], ["Olive oil", "Pantry staples"], ["Flour", "Pantry staples"], ["Sugar", "Pantry staples"], ["Canned beans", "Pantry staples"], ["Salt", "Spices & sauces"], ["Black pepper", "Spices & sauces"], ["Adobo", "Spices & sauces"], ["Hot sauce", "Spices & sauces"], ["Frozen vegetables", "Frozen"], ["Coffee", "Drinks"], ["Water", "Drinks"], ["Paper towels", "Household"], ["Dish soap", "Household"], ["Trash bags", "Household"]];
+function pantryModal(p) {
+  ctx.openModal({
+    title: "Edit pantry item", kicker: "PANTRY", submitLabel: "Save",
+    fields: [
+      { name: "name", label: "Item", value: p.name, full: true },
+      { name: "cat", label: "Category", type: "select", options: PANTRY_CATS, value: p.cat || "Other" },
+      { name: "status", label: "Status", type: "select", options: PSTAT.map(x => x[1]), value: (PSTAT.find(x => x[0] === p.status) || PSTAT[0])[1] }
+    ],
+    onSubmit: v => { p.name = (v.name || "").trim() || p.name; p.cat = v.cat; p.status = (PSTAT.find(x => x[1] === v.status) || PSTAT[0])[0]; persist("nutrition"); ctx.closeModal(); ctx.render(); }
+  });
+  addDelete(() => { nutrition.pantry = nutrition.pantry.filter(x => x.id !== p.id); persist("nutrition"); ctx.closeModal(); ctx.render(); }, "Remove from pantry");
 }
 
 function savedModal(meal = null) {
@@ -245,19 +318,50 @@ function useSavedModal(meal) {
       const s = (SLOTS.find(x => x[1] === values.slot) || SLOTS[2])[0];
       const d = nutrition.days[k] || (nutrition.days[k] = {});
       d[s] = d[s] ? `${d[s]}, ${meal.name}` : meal.name;
-      if (values.groc === "on" || values.groc === true) addGroceries(meal.ingredients || []);
-      persist("nutrition"); ctx.closeModal(); ctx.render();
+      let note = "";
+      if (values.groc === "on" || values.groc === "1" || values.groc === true) { const n = addGroceries(meal.ingredients || [], { skipIn: true }); note = `${n} ingredient${n === 1 ? "" : "s"} added to the grocery list${skippedNote()}`; }
+      persist("nutrition"); ctx.closeModal(); ctx.render(); if (note) ctx.showToast(note);
     }
   });
 }
 
-function addGroceries(items) {
+const norm = t => String(t || "").toLowerCase().replace(/\([^)]*\)/g, " ").replace(/[^a-z0-9& ]+/g, " ").replace(/\s+/g, " ").trim();
+const singular = w => w.length > 3 && w.endsWith("es") && !w.endsWith("ses") ? w.slice(0, -2) : w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w;
+const wordsOf = t => norm(t).split(" ").filter(Boolean).map(singular);
+// Finds the pantry item an ingredient refers to ("2 cups brown rice" → "Brown rice", "eggs" → "Eggs")
+export function pantryMatch(text) {
+  const iw = wordsOf(text); if (!iw.length) return null;
+  const joined = " " + iw.join(" ") + " ";
+  let best = null;
+  (nutrition.pantry || []).forEach(p => {
+    const pw = wordsOf(p.name); if (!pw.length) return;
+    if (joined.includes(" " + pw.join(" ") + " ") && (!best || pw.length > wordsOf(best.name).length)) best = p;
+  });
+  return best;
+}
+function addGroceries(items, { skipIn = false } = {}) {
   const start = healthWeekStart();
   const list = nutrition.grocery[start] || (nutrition.grocery[start] = []);
   const have = new Set(list.map(i => i.t.toLowerCase()));
-  let added = 0;
-  items.forEach(t => { const v = String(t).trim(); if (v && !have.has(v.toLowerCase())) { list.push({ id: uid("g"), t: v, done: false }); have.add(v.toLowerCase()); added++; } });
+  let added = 0; const skipped = [];
+  items.forEach(t => {
+    const v = String(t).trim(); if (!v || have.has(v.toLowerCase())) return;
+    const p = pantryMatch(v);
+    if (skipIn && p && p.status === "in") { if (!skipped.includes(p.name)) skipped.push(p.name); return; }
+    list.push({ id: uid("g"), t: v, done: false, ...(p ? { pantryId: p.id } : {}) }); have.add(v.toLowerCase()); added++;
+  });
+  addGroceries.lastSkipped = skipped;
   return added;
+}
+const skippedNote = () => { const s = addGroceries.lastSkipped || []; return s.length ? ` · skipped ${s.length} you have: ${s.slice(0, 4).join(", ")}${s.length > 4 ? "…" : ""}` : ""; };
+function pantryToGrocery() {
+  const start = healthWeekStart();
+  const list = nutrition.grocery[start] || (nutrition.grocery[start] = []);
+  const onList = new Set(list.filter(i => !i.done).map(i => i.pantryId).filter(Boolean));
+  const names = new Set(list.filter(i => !i.done).map(i => i.t.toLowerCase()));
+  let n = 0;
+  (nutrition.pantry || []).filter(p => p.status !== "in" && !onList.has(p.id) && !names.has(p.name.toLowerCase())).forEach(p => { list.push({ id: uid("g"), t: p.name, done: false, pantryId: p.id }); n++; });
+  return n;
 }
 
 function fillFromMeals() {
@@ -270,9 +374,9 @@ function fillFromMeals() {
       if (saved && saved.ingredients?.length) items.push(...saved.ingredients); else items.push(name);
     }));
   }
-  const n = addGroceries(items);
+  const n = addGroceries(items, { skipIn: true });
   persist("nutrition");
-  ctx.showToast(n ? `${n} item${n === 1 ? "" : "s"} added` : "Everything's already on the list");
+  ctx.showToast((n ? `${n} item${n === 1 ? "" : "s"} added` : "Nothing new to add") + skippedNote());
 }
 
 // ---------- Events ----------
@@ -307,6 +411,11 @@ export function mountHealth(context) {
     if (h === "saved-edit") { savedModal(nutrition.saved.find(m => m.id === el.dataset.id)); return; }
     if (h === "saved-use") { const m = nutrition.saved.find(x => x.id === el.dataset.id); if (m) useSavedModal(m); return; }
     if (h === "groc-fill") { fillFromMeals(); ctx.render(); return; }
+    if (h === "pantry-set") { const p = (nutrition.pantry || []).find(x => x.id === el.dataset.id); if (p) { p.status = el.dataset.st; persist("nutrition"); ctx.render(); } return; }
+    if (h === "pantry-filter") { pantryFilter = el.dataset.f; ctx.render(); return; }
+    if (h === "pantry-edit") { const p = (nutrition.pantry || []).find(x => x.id === el.dataset.id); if (p) pantryModal(p); return; }
+    if (h === "pantry-groc") { const n = pantryToGrocery(); persist("nutrition"); ctx.showToast(n ? `${n} item${n === 1 ? "" : "s"} added to this week's grocery list` : "Those are already on the list"); ctx.render(); return; }
+    if (h === "pantry-starter") { STARTER_PANTRY.forEach(([name, cat]) => nutrition.pantry.push({ id: uid("p"), name, cat, status: "in" })); persist("nutrition"); ctx.showToast("Starter pantry added. Remove anything you don't keep."); ctx.render(); return; }
     if (h === "groc-clear") { const s = healthWeekStart(); nutrition.grocery[s] = (nutrition.grocery[s] || []).filter(i => !i.done); persist("nutrition"); ctx.render(); return; }
     if (h === "groc-del") { const s = healthWeekStart(); nutrition.grocery[s] = (nutrition.grocery[s] || []).filter(i => i.id !== el.dataset.id); persist("nutrition"); ctx.render(); return; }
   });
@@ -314,7 +423,14 @@ export function mountHealth(context) {
     const t = event.target;
     if (t.dataset.h === "groc-toggle") {
       const item = (nutrition.grocery[healthWeekStart()] || []).find(i => i.id === t.dataset.id);
-      if (item) { item.done = t.checked; persist("nutrition"); t.closest(".np-groc")?.classList.toggle("done", t.checked); }
+      if (item) {
+        item.done = t.checked;
+        const p = (item.pantryId && (nutrition.pantry || []).find(x => x.id === item.pantryId)) || pantryMatch(item.t);
+        if (p && t.checked) { item.prevStatus = p.status; p.status = "in"; }
+        else if (p && !t.checked && item.prevStatus) { p.status = item.prevStatus; delete item.prevStatus; }
+        persist("nutrition"); t.closest(".np-groc")?.classList.toggle("done", t.checked);
+        if (p) ctx.render();
+      }
     }
     if (t.dataset.meal) {
       const d = nutrition.days[t.dataset.meal] || (nutrition.days[t.dataset.meal] = {});
@@ -323,6 +439,15 @@ export function mountHealth(context) {
     }
   });
   document.addEventListener("submit", event => {
+    const pf = event.target.closest?.("[data-h-form='pantry']");
+    if (pf) {
+      event.preventDefault();
+      const v = (pf.item.value || "").trim(); if (!v) return;
+      if ((nutrition.pantry || []).some(p => p.name.toLowerCase() === v.toLowerCase())) { ctx.showToast("That's already in your pantry"); return; }
+      nutrition.pantry.push({ id: uid("p"), name: v, cat: pf.cat.value, status: "in" }); persist("nutrition"); ctx.render();
+      requestAnimationFrame(() => { const i = document.querySelector("[data-h-form='pantry'] input"); if (i) { i.focus(); } const sel = document.querySelector("[data-h-form='pantry'] select"); if (sel) sel.value = pf.cat.value; });
+      return;
+    }
     const form = event.target.closest?.("[data-h-form='groc']");
     if (!form) return;
     event.preventDefault();

@@ -3,12 +3,12 @@ import { WHEEL_AREAS, wheelSvg, wheelAverage } from "./wheel.js";
 import { initNav, renderFavs, openFor, setBadges } from "./nav.js";
 import { mountReflect, renderReflectPage, reflectPrintParts, reflectPrintHtml, stepMonthKey } from "./reflect.js";
 import { mountPrint, openPrint } from "./print.js";
-import { loadHealth, mountHealth, renderFitness, renderNutrition, workoutOn, mealsOn, workoutLabel, toggleWorkoutDone, healthWeekData, healthWeekStart, HEALTH_SLOTS, fmtWorkoutTime } from "./health.js";
+import { loadHealth, refreshHealth, mountHealth, renderFitness, renderNutrition, workoutOn, mealsOn, workoutLabel, toggleWorkoutDone, healthWeekData, healthWeekStart, HEALTH_SLOTS, fmtWorkoutTime } from "./health.js";
 import { initSync, refreshCalendars, refreshOne, syncedOccurrences, calendarStatus, forgetCalendar, CAL_COLORS, normalizeUrl } from "./sync.js";
 import { pushSupported, isStandalone, registerSW, deviceStatus, enablePush, disablePush, sendTest, NOTIFY_DEFAULTS } from "./notify.js";
-import { configured, sb, currentUser, signIn, signOut, sendReset, setPassword, loadDoc, saveDoc } from "./db.js";
+import { configured, sb, currentUser, signIn, signOut, sendReset, setPassword, loadDoc, saveDoc, isNewer } from "./db.js";
 import { mountSections, sectionRoutes, dashboardSectionsCard } from "./sections.js";
-import { loadMoney, linkedSaved, isLinkedFund, moneyOnDate } from "./money.js";
+import { loadMoney, refreshMoney, linkedSaved, isLinkedFund, moneyOnDate } from "./money.js";
 import { initInk, inkBlock, mountInk, deleteInkPage } from "./ink.js";
 import { loadContent, contentPosts, markContentPosted, onContentChange } from "./content-data.js";
 import * as D from "./daily.js";
@@ -4028,23 +4028,31 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     if (nextPage === "content") location.replace("content.html");
   }
 
-  // Pick up changes made on another device when you come back to this tab.
-  document.addEventListener("visibilitychange", async () => {
-    if (document.visibilityState === "visible" && appOpen) { loadContent(true); refreshCalendars(); scheduleSnapshot(); }
-    if (document.visibilityState !== "visible" || !appOpen || dirty || syncing || !modalBackdrop.hidden) return;
+  // Pick up changes made on another device: when you come back to this tab, and every minute while it's open.
+  async function pullRemote() {
+    if (!appOpen || !currentUserId || document.visibilityState !== "visible") return;
     const typing = document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
-    if (typing) return;
+    const idle = modalBackdrop.hidden && !typing;
+    let changed = false;
     try {
-      const doc = await loadDoc("vision");
-      if (doc?.data && doc.updated_at && doc.updated_at > remoteUpdatedAt && !dirty) {
-        state = mergeDefaults(doc.data);
-        remoteUpdatedAt = doc.updated_at;
-        writeCache();
-        render();
-        setStatus("synced");
+      if (!dirty && !syncing) {
+        const doc = await loadDoc("vision");
+        if (doc?.data && Array.isArray(doc.data.goals) && isNewer(doc.updated_at, remoteUpdatedAt)) {
+          state = mergeDefaults(doc.data);
+          remoteUpdatedAt = doc.updated_at;
+          writeCache();
+          changed = true;
+        }
       }
+      if (await refreshHealth()) changed = true;
+      if (await refreshMoney()) changed = true;
     } catch (error) { /* stay on the local copy */ }
+    if (changed && idle) { render(); setStatus("synced"); }
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && appOpen) { loadContent(true); refreshCalendars(); scheduleSnapshot(); pullRemote(); }
   });
+  setInterval(pullRemote, 60 * 1000);
 
   window.addEventListener("beforeunload", event => {
     if (dirty || syncing) { pushNow(); event.preventDefault(); event.returnValue = ""; }

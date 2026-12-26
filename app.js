@@ -981,19 +981,15 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
   }
 
   function renderVision() {
-    const list = visionCards();
-    const cards = list.map((item, index) => `
-        <article class="vision-card editable">
-          <div class="vision-card-top"><div class="vision-icon">${e(item.icon || "✦")}</div>${listTools("visioncards:all", item, index, list.length)}</div>
-          <p class="goal-category">${e(item.area || "Intention")}</p>
-          <h3>${e(item.title)}</h3>
-          ${item.intention ? `<p>${e(item.intention)}</p>` : ""}
-          <button class="btn btn-secondary btn-small" data-action="li-edit" data-list="visioncards:all" data-id="${e(item.id)}" type="button">Edit intention</button>
-        </article>`).join("") + `<button class="vision-card focus-add" data-action="li-add" data-list="visioncards:all" type="button">＋ Add intention</button>`;
-
+    const plans = [
+      { title: "Weekly plan", body: "This week's top three, to-dos, and review.", icon: "☀", action: 'data-action="open-week"' },
+      { title: "Monthly reflection", body: "Plan the month, then reflect on how it went.", icon: "☾", action: 'data-route="monthly"' },
+      { title: "Quarterly reflection", body: "Zoom out on the quarter and adjust course.", icon: "✺", action: 'data-route="quarterly"' },
+      { title: "Annual reflection", body: "Look back on 2027 and carry forward what matters.", icon: "❀", action: 'data-route="review"' }
+    ];
     return `
       <section class="page">
-        ${pageIntro("YOUR YEAR, YOUR WAY", "Your 2027 vision ♡", "Decide how you want the year to feel before it becomes a giant list of tasks.", `<div class="inline-actions"><button class="btn btn-secondary" data-action="print-page" type="button">🖨 Print</button><button class="btn btn-primary" data-action="edit-year-vision" type="button">Edit year vision</button></div>`)}
+        ${pageIntro("YOUR YEAR, YOUR WAY", "Your 2027 vision ♡", "Your goals and action plans, and your weekly, monthly, quarterly, and annual plans, in one place.", "")}
 
         <div class="quote-card" style="margin-bottom:18px">
           <p class="section-kicker">YOUR WORD FOR 2027</p>
@@ -1001,9 +997,19 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
           <p>${e(state.profile.visionStatement)}</p>
         </div>
 
-        <div class="vision-grid">${cards}</div>
-        ${visionBoardHtml()}
-        ${erminaHtml(imgUrl)}
+        ${renderGoals(true)}
+
+        <section class="content-card" style="margin-top:18px">
+          <p class="section-kicker">PLAN AND REFLECT</p>
+          <div class="vision-grid">
+            ${plans.map(plan => `
+              <button class="vision-card" ${plan.action} type="button">
+                <div class="vision-icon">${plan.icon}</div>
+                <h3>${e(plan.title)}</h3>
+                <p>${e(plan.body)}</p>
+              </button>`).join("")}
+          </div>
+        </section>
       </section>`;
   }
 
@@ -1040,7 +1046,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       </section>`;
   }
 
-  function renderGoals() {
+  function renderGoals(embedded = false) {
     if (goalDetailId && state.goals.some(goal => goal.id === goalDetailId)) return renderGoalDetail(goalDetailId);
     goalDetailId = null;
     const visibleGoals = filteredGoals();
@@ -1052,7 +1058,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     else body = `<div class="goals-grid">${visibleGoals.map(goalCard).join("") || `<div class="empty-state" style="grid-column:1/-1"><div><div class="empty-icon">◎</div><h3>No goals here yet</h3><p>Add one goal with a clear reason and first step.</p><button class="btn btn-primary" data-action="add-goal" data-category="${e(BRANDS.includes(goalFilter) || LIFE_CATEGORIES.includes(goalFilter) ? goalFilter : "")}" type="button">Add a goal</button></div></div>`}</div>`;
 
     return `
-      <section class="page">
+      <${embedded ? "div" : "section"} class="${embedded ? "vision-sub" : "page"}">
         ${pageIntro("BIG DREAMS, DOABLE STEPS", "Goals & action plans ✨", "Break each goal into action steps, tag them by quarter, and check them off as you go. Progress fills in on its own.", `<div class="inline-actions"><button class="btn btn-secondary" data-action="print-page" type="button">🖨 Print</button><button class="btn btn-primary" data-action="add-goal" data-category="${e(BRANDS.includes(goalFilter) || LIFE_CATEGORIES.includes(goalFilter) ? goalFilter : "")}" type="button">＋ New goal</button></div>`)}
         ${quarterFocusCard()}
         <div class="goal-toolbar">
@@ -1061,7 +1067,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
         </div>
         <p class="goal-count"><span class="soft-chip">${visibleGoals.length} goal${visibleGoals.length === 1 ? "" : "s"} shown</span></p>
         ${body}
-      </section>`;
+      </${embedded ? "div" : "section"}>`;
   }
 
   function goalBoard(goals) {

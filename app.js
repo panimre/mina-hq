@@ -3,6 +3,10 @@ import { WHEEL_AREAS, wheelSvg, wheelAverage } from "./wheel.js";
 import { initNav, renderFavs, openFor, setBadges } from "./nav.js";
 import { mountReflect, renderReflectPage, reflectPrintParts, reflectPrintHtml, stepMonthKey } from "./reflect.js";
 import { mountPrint, openPrint } from "./print.js";
+import { erminaHtml, loadErmina, refreshErmina, mountErmina } from "./ermina.js";
+import { homeHtml, loadHome, refreshHome, mountHome } from "./home.js";
+import { listsPageHtml, loadLists, refreshLists, mountLists, allLists } from "./lists.js";
+import { travelHtml, loadTravel, refreshTravel, mountTravel, allTrips } from "./travel.js";
 import { loadHealth, refreshHealth, mountHealth, renderFitness, renderNutrition, workoutOn, mealsOn, workoutLabel, toggleWorkoutDone, healthWeekData, healthWeekStart, HEALTH_SLOTS, fmtWorkoutTime } from "./health.js";
 import { initSync, refreshCalendars, refreshOne, syncedOccurrences, calendarStatus, forgetCalendar, CAL_COLORS, normalizeUrl } from "./sync.js";
 import { pushSupported, isStandalone, registerSW, deviceStatus, enablePush, disablePush, sendTest, NOTIFY_DEFAULTS } from "./notify.js";
@@ -512,7 +516,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
   }
 
   function validRoute(route) {
-    return ["dashboard", "vision", "goals", "ninety", "calendar", "money", "career", "business", "home", "wellness", "relationships", "travel", "habits", "monthly", "quarterly", "review", "settings", "brands", "today", "week", "notebook", "fitness", "nutrition", "selfcare", "curriculum", "etsy", ...Object.keys(sectionRoutes)].includes(route);
+    return ["dashboard", "vision", "goals", "ninety", "calendar", "money", "career", "business", "home", "wellness", "relationships", "travel", "lists", "habits", "monthly", "quarterly", "review", "settings", "brands", "today", "week", "notebook", "fitness", "nutrition", "selfcare", "curriculum", "etsy", ...Object.keys(sectionRoutes)].includes(route);
   }
 
   function navigate(route) {
@@ -816,6 +820,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       wellness: () => renderFocusPage("wellness"),
       relationships: () => renderFocusPage("relationships"),
       travel: () => renderFocusPage("travel"),
+      lists: () => renderListsPage(),
       habits: () => renderFocusPage("selfcare"),
       selfcare: () => renderFocusPage("selfcare"),
       fitness: () => renderFocusPage("fitness"),
@@ -835,7 +840,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     let html = (routes[currentRoute] || renderDashboard)();
     if (EMBED_ROUTES[currentRoute]) html = embedHeader(currentRoute);
     if (COVER_ROUTES.includes(currentRoute)) { const cover = coverHtml(currentRoute); html = html.replace(/<section class="page[^"]*">/, m => m + cover); }
-    if (currentRoute === "money") html = html.replace(/<section class="page[^"]*">/, m => m + `<div class="print-float"><button class="btn btn-secondary btn-small" data-action="print-page" type="button">🖨 Print</button></div>`);
+    if (["money", "today", "calendar", "lists"].includes(currentRoute)) html = html.replace(/<section class="page[^"]*">/, m => m + `<div class="print-float"><button class="btn btn-secondary btn-small" data-action="print-page" type="button">🖨 Print</button></div>`);
     app.innerHTML = html;
     mountInk(app);
   }
@@ -998,6 +1003,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
 
         <div class="vision-grid">${cards}</div>
         ${visionBoardHtml()}
+        ${erminaHtml(imgUrl)}
       </section>`;
   }
 
@@ -2028,6 +2034,20 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     });
   }
 
+  // The "Travel and joy" fund, shown read-only on the Travel page.
+  function travelFundInfo() {
+    const fund = state.funds.find(f => f.id === "fund-travel");
+    return fund ? { name: fund.name, saved: fundSaved(fund), target: Number(fund.target || 0) } : null;
+  }
+
+  function renderListsPage() {
+    return `
+      <section class="page">
+        ${pageIntro("LISTS", "Books, shows, gifts, places, and more", "Track what you want, what you're in the middle of, and what you've finished.", "")}
+        ${listsPageHtml()}
+      </section>`;
+  }
+
   function renderFocusPage(key, embedded = false) {
     const config = focusData(key);
     const area = focusConfig[key].area || "";
@@ -2065,7 +2085,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     return `
       <section class="page">
         ${pageIntro(config.kicker, e(config.title), config.subtitle, `<div class="inline-actions"><button class="btn btn-secondary" data-action="edit-focus-heading" data-key="${e(key)}" type="button">✎ Edit heading</button><button class="btn btn-secondary" data-action="print-page" type="button">🖨 Print</button><button class="btn btn-primary" data-action="add-goal" data-category="${e(config.category)}" data-area="${e(area)}" type="button">＋ Add goal here</button></div>`)}
-        ${key === "fitness" ? renderFitness() : key === "nutrition" ? renderNutrition() : key === "selfcare" ? habitsSection() : key === "wellness" ? D.trendsSection(state, e) : ""}
+        ${key === "fitness" ? renderFitness() : key === "nutrition" ? renderNutrition() : key === "selfcare" ? habitsSection() : key === "wellness" ? D.trendsSection(state, e) : key === "home" ? homeHtml() : key === "travel" ? travelHtml(travelFundInfo()) : ""}
         <div class="focus-grid" style="margin-top:18px">${cards}</div>
         <div class="two-col" style="margin-top:18px">
           <section class="content-card">
@@ -2625,6 +2645,83 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
         <div><h3>Weekly review</h3>${[["wins", "Wins"], ["lessons", "Lessons"], ["next", "Next week's focus"]].map(([k, l]) => `<h4>${l}</h4>${blank || !String(rec[k] || "").trim() ? prLines(3) : `<p class="pr-answer">${e(rec[k]).replace(/\n/g, "<br />")}</p>`}`).join("")}</div>
       </div>`;
   }
+  function dayPrintHtml(blank) {
+    const key = dayKey || toDateKey(new Date());
+    const d = collectDay(key, toDateKey(new Date()), true);
+    const rec = dayRecord(key);
+    const items = blank ? [] : [
+      ...d.events.map(ev => `${ev.time ? `<b>${e(formatEventTime(ev.time))}</b> ` : ""}${e(ev.title)}`),
+      ...d.deadlines.map(g => `🏁 ${e(g.title)}`),
+      ...d.steps.filter(x => !x.late).map(({ step }) => `${PR_BOX(step.done)} ${e(step.title)}`),
+      ...d.bills.map(r => `◈ ${e(r.name)}`),
+      ...d.orders.map(o => `🧾 ${e(o.item || "Order")}`),
+      ...d.posts.map(p => `✎ ${e(p.title)}`)
+    ];
+    const todos = blank ? Array.from({ length: 6 }, () => `<div class="pr-check">${PR_BOX(false)}<span class="pr-fill"></span></div>`).join("") : (rec.todos.map(t => `<div class="pr-check">${PR_BOX(t.done)}<span>${e(t.title)}</span></div>`).join("") || prLines(4));
+    const longText = (label, value) => `<div><h3>${label}</h3>${blank || !String(value || "").trim() ? prLines(3) : `<p class="pr-answer">${e(value).replace(/\n/g, "<br />")}</p>`}</div>`;
+    return `<h1 class="pr-title">${e(parseDateKey(key).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }))}</h1>
+      <div class="pr-grid2">
+        <div><h3>Top 3</h3>${[0, 1, 2].map(i => `<div class="pr-pri"><b>${i + 1}</b>${blank || !rec.top3[i] ? `<span class="pr-fill"></span>` : `<span>${PR_BOX(rec.top3done[i])} ${e(rec.top3[i])}</span>`}</div>`).join("")}
+          <h3>To-do</h3>${todos}</div>
+        <div><h3>Schedule and due</h3>${items.map(x => `<div class="pr-wkitem">${x}</div>`).join("") || prLines(6)}</div>
+      </div>
+      <div class="pr-grid2" style="margin-top:10pt">${longText("Notes", rec.notes)}${longText("Win of the day", rec.win)}</div>
+      <div class="pr-grid2">${longText("Gratitude", rec.gratitude)}${longText("Tomorrow", rec.tomorrow)}</div>`;
+  }
+
+  function monthPrintHtml(blank) {
+    const first = new Date(calendarYear, calendarMonth, 1, 12);
+    const daysInMonth = new Date(calendarYear, calendarMonth + 1, 0, 12).getDate();
+    const todayKeyValue = toDateKey(new Date());
+    const cells = [];
+    for (let i = 0; i < first.getDay(); i++) cells.push("");
+    for (let day = 1; day <= daysInMonth; day++) {
+      const key = toDateKey(new Date(calendarYear, calendarMonth, day, 12));
+      let body = "";
+      if (!blank) {
+        const d = collectDay(key, todayKeyValue, true);
+        const lines = [
+          ...d.events.map(ev => e(ev.title)),
+          ...d.deadlines.map(g => `🏁 ${e(g.title)}`),
+          ...d.steps.filter(x => !x.late).map(({ step }) => e(step.title)),
+          ...d.bills.map(r => `◈ ${e(r.name)}`)
+        ];
+        body = lines.slice(0, 4).map(x => `<div class="pr-wkitem" style="font-size:8pt">${x}</div>`).join("") + (lines.length > 4 ? `<div style="font-size:8pt">+${lines.length - 4} more</div>` : "");
+      }
+      cells.push(`<div style="border:0.5pt solid #d9b8c4;min-height:70pt;padding:3pt;vertical-align:top"><b>${day}</b>${body}</div>`);
+    }
+    while (cells.length % 7) cells.push("");
+    const head = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(d => `<div style="text-align:center;font-weight:bold;padding:3pt">${d}</div>`).join("");
+    const rows = [];
+    for (let i = 0; i < cells.length; i += 7) rows.push(cells.slice(i, i + 7).join(""));
+    return `<h1 class="pr-title">${e(first.toLocaleDateString("en-US", { month: "long", year: "numeric" }))}</h1>
+      <div style="display:grid;grid-template-columns:repeat(7,1fr)">${head}${cells.join("")}</div>
+      <h3 style="margin-top:10pt">Month notes</h3>${prLines(6)}`;
+  }
+
+  function listsPrintHtml(blank) {
+    const statusLabel = { want: "Want to", doing: "In progress", done: "Done" };
+    return `<h1 class="pr-title">My lists</h1>${allLists().map(list => `<h3>${e(list.name)}</h3>${blank ? prLines(8) : (list.items.map(i => `<div class="pr-check">${PR_BOX(i.status === "done")}<span>${e(i.title)}${i.rating ? ` · ${"★".repeat(i.rating)}` : ""}${i.notes ? ` — ${e(i.notes)}` : ""} <i>(${statusLabel[i.status] || ""})</i></span></div>`).join("") || prLines(3))}`).join("")}`;
+  }
+
+  function tripPrintHtml(trip, blank) {
+    const dates = trip.start ? `${trip.start}${trip.end && trip.end !== trip.start ? ` to ${trip.end}` : ""}` : "";
+    const sec = (title, rows, render) => `<h3>${title}</h3>${blank ? prLines(4) : (rows.length ? rows.map(render).join("") : prLines(2))}`;
+    const spent = trip.bookings.reduce((s, b) => s + (Number(b.cost) || 0), 0) + trip.expenses.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+    const itinerary = [...trip.itinerary].sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+    return `<h1 class="pr-title">${e(trip.name)}</h1>
+      <p class="pr-answer">${e([trip.place, dates].filter(Boolean).join(" · "))}</p>
+      <div class="pr-grid2">
+        <div>${sec("Itinerary", itinerary, r => `<div class="pr-wkitem"><b>${e(r.date)}${r.time ? ` ${e(r.time)}` : ""}</b> ${e(r.text)}</div>`)}</div>
+        <div>${sec("Packing list", trip.packing, r => `<div class="pr-check">${PR_BOX(r.packed)}<span>${e(r.item)}</span></div>`)}</div>
+      </div>
+      <div class="pr-grid2" style="margin-top:10pt">
+        <div>${sec("Bookings", trip.bookings, r => `<div class="pr-wkitem"><b>${e(r.type)}</b> ${e(r.provider || "")}${r.confirmation ? ` · Conf. ${e(r.confirmation)}` : ""}${r.cost ? ` · $${Number(r.cost).toFixed(2)}` : ""}</div>`)}</div>
+        <div><h3>Budget</h3><p class="pr-answer">Planned $${Number(trip.budget || 0).toFixed(2)} · Spent $${spent.toFixed(2)}</p>${sec("Spending", trip.expenses, r => `<div class="pr-wkitem">${e(r.text)} — $${Number(r.amount || 0).toFixed(2)}</div>`)}</div>
+      </div>
+      <h3 style="margin-top:10pt">Journal</h3>${blank ? prLines(8) : (trip.journal.map(r => `<p class="pr-answer"><b>${e(r.date)}</b> ${e(r.text)}</p>`).join("") || prLines(4))}`;
+  }
+
   function ninetyPrintHtml(blank) {
     const n = state.ninetyDay;
     const ans = (v, lines = 2) => blank || !String(v || "").trim() ? prLines(lines) : `<p class="pr-answer">${e(v)}</p>`;
@@ -2674,6 +2771,15 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       return;
     }
     if (r === "today" && todayMode === "week") { openPrint({ title: "this week", build: blank => weekPrintHtml(blank) }); return; }
+    if (r === "today" && todayMode === "day") { openPrint({ title: "this day", build: blank => dayPrintHtml(blank) }); return; }
+    if (r === "calendar") { openPrint({ title: "this month", build: blank => monthPrintHtml(blank) }); return; }
+    if (r === "lists") { openPrint({ title: "my lists", build: blank => listsPrintHtml(blank) }); return; }
+    if (r === "travel") {
+      const trips = allTrips();
+      if (!trips.length) { showToast("Add a trip first, then you can print it"); return; }
+      openPrint({ title: "trip", choices: { label: "Which trip", options: trips.map(t => [t.id, t.name]) }, build: (blank, part, choice) => tripPrintHtml(trips.find(t => t.id === choice) || trips[0], blank) });
+      return;
+    }
     if (r === "ninety") { openPrint({ title: "your 30·60·90 plan", build: blank => ninetyPrintHtml(blank) }); return; }
     if (r === "review") { openPrint({ title: "your 2027 reflection", build: blank => reviewPrintHtml(blank) }); return; }
     if (focusConfig[r === "habits" ? "selfcare" : r]) { openPrint({ title: focusData(r === "habits" ? "selfcare" : r).title.replace(/\s[^\w\s&]+$/u, ""), build: blank => focusPrintHtml(r, blank) }); return; }
@@ -3909,6 +4015,10 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
   document.getElementById("quick-add").addEventListener("click", () => goalModal());
   initNav({ getFavs: () => state.settings.navFavs || [], setFavs: favs => { state.settings.navFavs = favs; saveData(favs.length ? "Favorites updated" : ""); } });
   mountHealth({ render: () => render(), openModal, closeModal, showToast, onChange: () => scheduleSnapshot(), burstAt });
+  mountErmina({ render: () => render(), openModal, closeModal, showToast, onChange: () => scheduleSnapshot(), imagePicker });
+  mountHome({ render: () => render(), openModal, closeModal, showToast, onChange: () => scheduleSnapshot() });
+  mountLists({ render: () => render(), openModal, closeModal, showToast });
+  mountTravel({ render: () => render(), openModal, closeModal, showToast });
   mountReflect({
     getState: () => state, e, planYear, render: () => render(), saveData, openModal, closeModal,
     quietSave: () => { writeCache(); scheduleSync(); },
@@ -4005,6 +4115,10 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       setStatus("offline");
       retryTimer = setTimeout(pushNow, 15000);
     }
+    await loadErmina();
+    await loadHome();
+    await loadLists();
+    await loadTravel();
     prepDaily();
     await loadMoney();
     initSync({
@@ -4049,6 +4163,10 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
         }
       }
       if (await refreshHealth()) changed = true;
+      if (await refreshErmina()) changed = true;
+      if (await refreshHome()) changed = true;
+      if (await refreshLists()) changed = true;
+      if (await refreshTravel()) changed = true;
       if (await refreshMoney()) changed = true;
     } catch (error) { /* stay on the local copy */ }
     if (changed && idle) { render(); setStatus("synced"); }

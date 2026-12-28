@@ -194,7 +194,7 @@ function reflectTab(kind, period, key, rec) {
     ${legacy}`;
 }
 
-export function renderReflectPage(kind) {
+export function renderReflectPage(kind, embedded = false) {
   const isM = kind === "m";
   let period;
   if (isM) { if (!monthSel) monthSel = defaultMonth(); period = monthSel; }
@@ -213,12 +213,13 @@ export function renderReflectPage(kind) {
     : QS.map(q => `${ctx.planYear()}-${q}`).map(p => `<option value="${e(p)}" ${p === period ? "selected" : ""}>${e(p.split("-")[1])} ${e(p.split("-")[0])}</option>`).join("");
   const sub = isM ? "Plan before the month begins, then look back with guided prompts. Come back every month, even after a messy one." : "Plan the season before it starts, then zoom out without judgment and keep the useful lessons.";
   const tabs = `<div class="calendar-view-toggle rf-tabs" role="tablist">${[["plan", "Plan"], ["reflect", "Reflect"]].map(([k, l]) => `<button class="calendar-view-button ${tab === k ? "active" : ""}" data-rf-tab="${k}" data-key="${e(key)}" type="button" role="tab" aria-selected="${tab === k}">${l}</button>`).join("")}</div>`;
+  const wrap = embedded ? "div" : "section";
   return `
-    <section class="page">
+    <${wrap} class="${embedded ? "vision-sub" : "page"}">
       ${ctx.pageIntro(isM ? "PLAN IT, THEN LIVE IT" : "ZOOM OUT, THEN ZOOM IN", isM ? "Monthly reflection ☾" : "Quarterly reflection ✺", sub, `<div class="inline-actions"><select class="select-control" data-rf-period="${kind}" aria-label="Choose ${isM ? "month" : "quarter"}">${options}</select><button class="btn btn-secondary" data-action="print-page" type="button">🖨 Print</button></div>`)}
       <div class="rf-bar"><div><p class="section-kicker">${e(label.toUpperCase())}</p><h3 class="card-title">${tab === "plan" ? `Plan ${e(label)}` : `Reflect on ${e(label)}`}</h3></div>${tabs}</div>
       ${tab === "plan" ? planTab(kind, period, key, rec, range) : reflectTab(kind, period, key, rec)}
-    </section>`;
+    </${wrap}>`;
 }
 
 // ---------- events ----------

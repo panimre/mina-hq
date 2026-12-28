@@ -983,8 +983,6 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
   function renderVision() {
     const plans = [
       { title: "Weekly plan", body: "This week's top three, to-dos, and review.", icon: "☀", action: 'data-action="open-week"' },
-      { title: "Monthly reflection", body: "Plan the month, then reflect on how it went.", icon: "☾", action: 'data-route="monthly"' },
-      { title: "Quarterly reflection", body: "Zoom out on the quarter and adjust course.", icon: "✺", action: 'data-route="quarterly"' },
       { title: "Annual reflection", body: "Look back on 2027 and carry forward what matters.", icon: "❀", action: 'data-route="review"' }
     ];
     return `
@@ -992,12 +990,22 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
         ${pageIntro("YOUR YEAR, YOUR WAY", "Your 2027 vision ♡", "Your goals and action plans, and your weekly, monthly, quarterly, and annual plans, in one place.", "")}
 
         <div class="quote-card" style="margin-bottom:18px">
-          <p class="section-kicker">YOUR WORD FOR 2027</p>
-          <blockquote>${e(state.profile.theme)}</blockquote>
+          <p class="section-kicker">YOUR WORD FOR 2027 · VISION. DISCIPLINE. DISTINCTION.</p>
+          <blockquote>Execution</blockquote>
           <p>${e(state.profile.visionStatement)}</p>
         </div>
 
         ${renderGoals(true)}
+
+        <section class="content-card" style="margin-top:18px">
+          <p class="section-kicker">THIS MONTH</p>
+          ${renderReflectPage("m", true)}
+        </section>
+
+        <section class="content-card" style="margin-top:18px">
+          <p class="section-kicker">THIS QUARTER</p>
+          ${renderReflectPage("q", true)}
+        </section>
 
         <section class="content-card" style="margin-top:18px">
           <p class="section-kicker">PLAN AND REFLECT</p>
@@ -2611,7 +2619,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     const cards = visionCards().map(v => `<div class="pr-card"><h4>${e(v.icon || "")} ${e(v.area || "Intention")}</h4>${blank ? prLines(3) : `<p><b>${e(v.title)}</b></p>${v.intention ? `<p>${e(v.intention)}</p>` : ""}`}</div>`).join("");
     const board = (state.visionBoard || []).map(item => { const url = imgUrl(item.src); return url ? `<figure class="pr-photo"><img src="${e(url)}" alt="" />${item.caption ? `<figcaption>${e(item.caption)}</figcaption>` : ""}</figure>` : ""; }).join("");
     return `<h1 class="pr-title">My 2027 vision</h1>
-      <div class="pr-quote"><h4>My word for 2027</h4>${blank ? prLines(1) : `<p class="pr-word">${e(state.profile.theme)}</p><p>${e(state.profile.visionStatement)}</p>`}</div>
+      <div class="pr-quote"><h4>My word for 2027</h4>${blank ? prLines(1) : `<p class="pr-word">Execution</p><p>${e(state.profile.visionStatement)}</p>`}</div>
       <div class="pr-grid2">${cards}</div>
       <h2 class="pr-sub pr-break">Vision board</h2>${blank || !board ? `<div class="pr-board-blank">${Array.from({ length: 6 }, () => "<div></div>").join("")}</div>` : `<div class="pr-board">${board}</div>`}`;
   }
@@ -2750,7 +2758,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     const completed = state.goals.filter(goalDone).length;
     const ms = Object.values(state.milestones).flat();
     return `<h1 class="pr-title">My 2027 reflection</h1>
-      ${blank ? "" : `<div class="pr-grid3"><div class="pr-card"><h4>Goals completed</h4><p class="pr-word">${completed} / ${state.goals.length}</p></div><div class="pr-card"><h4>Milestones reached</h4><p class="pr-word">${ms.filter(m => m.done).length} / ${ms.length}</p></div><div class="pr-card"><h4>Year word</h4><p class="pr-word">${e(state.profile.theme)}</p></div></div>`}
+      ${blank ? "" : `<div class="pr-grid3"><div class="pr-card"><h4>Goals completed</h4><p class="pr-word">${completed} / ${state.goals.length}</p></div><div class="pr-card"><h4>Milestones reached</h4><p class="pr-word">${ms.filter(m => m.done).length} / ${ms.length}</p></div><div class="pr-card"><h4>Year word</h4><p class="pr-word">Execution</p></div></div>`}
       ${prompts.map(([k, l], i) => `<div class="pr-prompt"><h4>${i + 1}. ${e(l)}</h4>${blank || !String(review[k] || "").trim() ? prLines(5) : `<p class="pr-answer">${e(review[k]).replace(/\n/g, "<br />")}</p>`}</div>`).join("")}`;
   }
 
@@ -2918,7 +2926,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
           <article class="review-card"><p class="metric-label">Savings recorded</p><span class="review-number">${e(money(savings))}</span><p>Across ${state.funds.length} funds</p></article>
           <article class="review-card"><p class="metric-label">Habit check-ins</p><span class="review-number">${habitChecks}</span><p>Moments you chose to show up</p></article>
           <article class="review-card"><p class="metric-label">Milestones reached</p><span class="review-number">${completedMilestones}</span><p>Out of ${milestones.length} visible milestones</p></article>
-          <article class="review-card"><p class="metric-label">Year word</p><span class="review-number" style="font-size:2.25rem">${e(state.profile.theme)}</span><p>${e(state.profile.affirmation)}</p></article>
+          <article class="review-card"><p class="metric-label">Year word</p><span class="review-number" style="font-size:2.25rem">Execution</span><p>${e(state.profile.affirmation)}</p></article>
           <article class="review-card"><p class="metric-label">Core intention</p><span class="review-number" style="font-size:2.25rem">Alignment</span><p>A life that feels like yours while you are living it</p></article>
         </div>
         <section class="reset-card review-prompts">

@@ -4,7 +4,7 @@ import { initNav, renderFavs, openFor, setBadges } from "./nav.js";
 import { mountReflect, renderReflectPage, reflectPrintParts, reflectPrintHtml, stepMonthKey } from "./reflect.js";
 import { mountPrint, openPrint } from "./print.js";
 import { erminaHtml, loadErmina, refreshErmina, mountErmina } from "./ermina.js";
-import { homeHtml, loadHome, refreshHome, mountHome } from "./home.js";
+import { homeHtml, loadHome, refreshHome, mountHome, homeData, toggleDailyChore } from "./home.js";
 import { listsPageHtml, loadLists, refreshLists, mountLists, allLists } from "./lists.js";
 import { travelHtml, loadTravel, refreshTravel, mountTravel, allTrips } from "./travel.js";
 import { loadHealth, refreshHealth, mountHealth, renderFitness, renderNutrition, workoutOn, mealsOn, workoutLabel, toggleWorkoutDone, healthWeekData, healthWeekStart, HEALTH_SLOTS, fmtWorkoutTime } from "./health.js";
@@ -362,7 +362,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
 
   let state = clone(starterData);
   let currentUserId = null;
-  let currentRoute = validRoute(location.hash.slice(1)) ? location.hash.slice(1) : "dashboard";
+  let currentRoute = validRoute(location.hash.slice(1)) ? location.hash.slice(1) : "today";
   let goalFilter = "All";
   let goalQuarter = "All";
   let goalView = (() => { try { return localStorage.getItem("mina-hq-goal-view") || "cards"; } catch (_) { return "cards"; } })();
@@ -1371,10 +1371,10 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
   // ---------- Daily planner ----------
   function dayRecord(key, create = false) {
     if (!state.days) state.days = {};
-    if (!state.days[key] && create) state.days[key] = { top3: ["", "", ""], top3done: [false, false, false], todos: [], notes: "", gratitude: "", win: "", tomorrow: "", mood: 0, energy: 0 };
+    if (!state.days[key] && create) state.days[key] = { top3: ["", "", ""], top3done: [false, false, false], todos: [], checklist: [], notes: "", gratitude: "", win: "", tomorrow: "", mood: 0, energy: 0 };
     const rec = state.days[key];
-    if (rec) { rec.top3 = rec.top3 || ["", "", ""]; rec.top3done = rec.top3done || [false, false, false]; rec.todos = rec.todos || []; }
-    return rec || { top3: ["", "", ""], top3done: [false, false, false], todos: [], notes: "", gratitude: "", win: "", tomorrow: "", mood: 0, energy: 0 };
+    if (rec) { rec.top3 = rec.top3 || ["", "", ""]; rec.top3done = rec.top3done || [false, false, false]; rec.todos = rec.todos || []; rec.checklist = rec.checklist || []; }
+    return rec || { top3: ["", "", ""], top3done: [false, false, false], todos: [], checklist: [], notes: "", gratitude: "", win: "", tomorrow: "", mood: 0, energy: 0 };
   }
   function shiftKey(key, n) { const d = parseDateKey(key); d.setDate(d.getDate() + n); return toDateKey(d); }
   function longDate(key) { return parseDateKey(key).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }); }
@@ -1632,6 +1632,34 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
 
     const block = (title, icon, inner, extra = "") => `<div class="day-src"><h4>${icon} ${title}${extra}</h4>${inner}</div>`;
     const cards = {
+      chores: () => {
+        const daily = homeData().chores.filter(c => c.freq === "daily");
+        const doneDaily = daily.filter(c => c.lastDone === key).length;
+        const items = rec.checklist.map(it => `
+          <div class="step-item ${it.done ? "done" : ""}">
+            <button class="milestone-check ${it.done ? "checked" : ""}" data-action="cl-toggle" data-id="${e(it.id)}" type="button" aria-label="${it.done ? "Mark not done" : "Mark done"}">${it.done ? "✓" : ""}</button>
+            <div class="step-copy"><strong>${e(it.title)}</strong></div>
+            <button class="icon-text-button" data-action="cl-delete" data-id="${e(it.id)}" type="button" aria-label="Delete">✕</button>
+          </div>`).join("");
+        return `<section class="content-card">
+            <div class="card-header"><div><p class="section-kicker">DAILY</p><h3 class="card-title">Chores & checklist</h3></div></div>
+            <div class="chore-cols">
+              <div>
+                <p class="section-kicker">DAILY CHORES · ${doneDaily}/${daily.length}</p>
+                <div class="step-list">${daily.length ? daily.map(c => `
+                  <div class="step-item ${c.lastDone === key ? "done" : ""}">
+                    <button class="milestone-check ${c.lastDone === key ? "checked" : ""}" data-action="dchore-toggle" data-id="${e(c.id)}" type="button" aria-label="${e(c.title)}">${c.lastDone === key ? "✓" : ""}</button>
+                    <div class="step-copy"><strong>${e(c.title)}</strong></div>
+                  </div>`).join("") : `<p class="day-empty">No daily chores yet. Add them on Home.</p>`}</div>
+              </div>
+              <div>
+                <p class="section-kicker">CHECKLIST · ${rec.checklist.filter(it => it.done).length}/${rec.checklist.length}</p>
+                <div class="step-list">${items || `<p class="day-empty">Nothing on the checklist yet.</p>`}</div>
+                <form class="day-add" data-cl-add><input class="text-control" name="item" placeholder="Type an item and press Enter" autocomplete="off" /><button class="btn btn-primary btn-small" type="submit">Add</button></form>
+              </div>
+            </div>
+          </section>`;
+      },
       top3: () => `<section class="content-card">
             <div class="card-header"><div><p class="section-kicker">TOP 3</p><h3 class="card-title">${key === todayKey ? "Today's" : "This day's"} priorities</h3></div></div>
             <div class="day-pris">${top3}</div>
@@ -3650,6 +3678,14 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     if (action === "push-enable") { enableThisDevice(); return; }
     if (action === "push-disable") { disablePush().then(() => { pushState = "off"; showToast("Notifications off on this device"); render(); }).catch(err => showToast(err.message)); return; }
     if (action === "push-test") { pushNowSnapshot(true).then(() => sendTest()).then(r => showToast(r?.sent ? `Test sent to ${r.sent} device${r.sent === 1 ? "" : "s"}` : "No devices are turned on yet")).catch(err => showToast(err.message)); return; }
+    if (action === "dchore-toggle") { toggleDailyChore(actionButton.dataset.id, dayKey || toDateKey(new Date())); return; }
+    if (action === "cl-toggle" || action === "cl-delete") {
+      const rec = dayRecord(dayKey || toDateKey(new Date()), true);
+      const item = rec.checklist.find(it => it.id === actionButton.dataset.id);
+      if (action === "cl-toggle" && item) item.done = !item.done;
+      if (action === "cl-delete") rec.checklist = rec.checklist.filter(it => it !== item);
+      saveData(""); render(); return;
+    }
     if (action === "day-shift") { dayKey = shiftKey(dayKey || toDateKey(new Date()), Number(actionButton.dataset.n)); render(); return; }
     if (action === "day-today") { dayKey = toDateKey(new Date()); render(); return; }
     if (action === "rep-add") { repeatModal(); return; }
@@ -3998,6 +4034,17 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
       requestAnimationFrame(() => document.querySelector("[data-week-add] input")?.focus());
       return;
     }
+    const clForm = event.target.closest?.("[data-cl-add]");
+    if (clForm) {
+      event.preventDefault();
+      const title = (clForm.item.value || "").trim();
+      if (!title) return;
+      dayRecord(dayKey || toDateKey(new Date()), true).checklist.push({ id: uid("cl"), title, done: false });
+      saveData("");
+      render();
+      requestAnimationFrame(() => document.querySelector("[data-cl-add] input")?.focus());
+      return;
+    }
     const form = event.target.closest?.("[data-day-add]");
     if (!form) return;
     event.preventDefault();
@@ -4148,8 +4195,8 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     bootScreen.hidden = true;
     appShell.hidden = false;
     appOpen = true;
-    if (!location.hash) history.replaceState(null, "", "#dashboard");
-    currentRoute = validRoute(location.hash.slice(1)) ? location.hash.slice(1) : "dashboard";
+    if (!location.hash) history.replaceState(null, "", "#today");
+    currentRoute = validRoute(location.hash.slice(1)) ? location.hash.slice(1) : "today";
     renderFavs();
     loadHealth().then(() => { if (appOpen && ["fitness", "nutrition", "today", "calendar", "dashboard"].includes(currentRoute)) render(); scheduleSnapshot(); });
     migrateCalendars();

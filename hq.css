@@ -3599,3 +3599,6 @@ body.embed-open main#main-content{padding-bottom:12px}
 .tv-budget .tv-row { display: flex; justify-content: space-between; }
 .tv-bar { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; margin-top: 4px; }
 .tv-bar span { display: block; height: 100%; background: var(--acc); }
+
+.chore-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 700px) { .chore-cols { grid-template-columns: minmax(0, 1fr); } }

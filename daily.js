@@ -176,6 +176,7 @@ export function rollover(state, dayRecord, uid) {
 
 // ---------------- Today layout ----------------
 export const TODAY_CARDS = [
+  ["chores", "Daily chores & checklist", "main"],
   ["top3", "Top 3 priorities", "main"],
   ["todos", "To-dos", "main"],
   ["checkin", "Check-in (mood, energy, water, sleep)", "main"],
@@ -192,7 +193,7 @@ export const TODAY_CARDS = [
 export const LAYOUT_DEFAULT = { order: TODAY_CARDS.map(c => c[0]), hidden: ["checkin", "notes"] };
 export function todayLayout(state) {
   const l = state.todayLayout && Array.isArray(state.todayLayout.order) ? state.todayLayout : JSON.parse(JSON.stringify(LAYOUT_DEFAULT));
-  TODAY_CARDS.forEach(([k]) => { if (!l.order.includes(k)) l.order.push(k); });
+  TODAY_CARDS.forEach(([k]) => { if (!l.order.includes(k)) l.order.unshift(k); });
   l.order = l.order.filter(k => TODAY_CARDS.some(c => c[0] === k));
   if (!Array.isArray(l.hidden)) l.hidden = [];
   return l;

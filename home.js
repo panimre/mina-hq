@@ -343,3 +343,11 @@ export function mountHome(context) {
 
 // For tests and the app when it needs the saved data.
 export function homeData() { return data; }
+
+// Tick a chore as done on the given day (or untick it if it's already done that day).
+export function toggleDailyChore(id, key) {
+  const c = data.chores.find(x => x.id === id);
+  if (!c) return;
+  c.lastDone = c.lastDone === key ? addDays(key, -1) : key;
+  changed();
+}

@@ -7,7 +7,7 @@ import { erminaHtml, loadErmina, refreshErmina, mountErmina } from "./ermina.js"
 import { homeHtml, loadHome, refreshHome, mountHome, toggleDailyChore, dailyChoresOn } from "./home.js";
 import { listsPageHtml, loadLists, refreshLists, mountLists, allLists } from "./lists.js";
 import { travelHtml, loadTravel, refreshTravel, mountTravel, allTrips } from "./travel.js";
-import { loadHealth, refreshHealth, mountHealth, renderFitness, renderNutrition, workoutOn, mealsOn, workoutLabel, toggleWorkoutDone, healthWeekData, healthWeekStart, HEALTH_SLOTS, fmtWorkoutTime } from "./health.js";
+import { loadHealth, refreshHealth, mountHealth, renderFitness, renderNutrition, workoutOn, mealsOn, workoutLabel, toggleWorkoutDone, healthWeekData, healthWeekStart, HEALTH_SLOTS, fmtWorkoutTime } from "./health.js?v=24";
 import { initSync, refreshCalendars, refreshOne, syncedOccurrences, calendarStatus, forgetCalendar, CAL_COLORS, normalizeUrl } from "./sync.js";
 import { pushSupported, isStandalone, registerSW, deviceStatus, enablePush, disablePush, sendTest, NOTIFY_DEFAULTS } from "./notify.js";
 import { configured, sb, currentUser, signIn, signOut, sendReset, setPassword, loadDoc, saveDoc, isNewer } from "./db.js";

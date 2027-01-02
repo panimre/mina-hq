@@ -10,7 +10,15 @@ const addDays = (key, n) => { const [y, m, d] = key.split("-").map(Number); retu
 const niceDate = key => key ? new Date(key + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
 const weekStart = (key = todayKey()) => { const [y, m, d] = key.split("-").map(Number); const dt = new Date(y, m - 1, d, 12); dt.setDate(dt.getDate() - ((dt.getDay() + 6) % 7)); return dateKey(dt); };
 
-export const CHORE_FREQUENCIES = [["daily", "Every day", 1], ["weekly", "Every week", 7], ["monthly", "Every month", 30], ["quarterly", "Every quarter", 91]];
+export const CHORE_FREQUENCIES = [["daily", "Every day", 1], ["days", "Certain days", 1], ["weekly", "Every week", 7], ["monthly", "Every month", 30], ["quarterly", "Every quarter", 91]];
+const DAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+// Mon = 0 … Sun = 6, matching the weekday picker.
+const weekdayIndex = key => { const [y, m, d] = key.split("-").map(Number); return (new Date(y, m - 1, d, 12).getDay() + 6) % 7; };
+
+// Chores that fall on a given day: every-day chores, plus certain-days chores scheduled for that weekday.
+export function dailyChoresOn(key) {
+  return data.chores.filter(c => c.freq === "daily" || (c.freq === "days" && (c.days || []).includes(weekdayIndex(key))));
+}
 const FREQ_DAYS = Object.fromEntries(CHORE_FREQUENCIES.map(([k, , n]) => [k, n]));
 const FREQ_LABEL = Object.fromEntries(CHORE_FREQUENCIES.map(([k, l]) => [k, l]));
 const WEEK_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -86,13 +94,19 @@ function changed() { persist(); ctx.render(); }
 
 // Days left until a chore is due (negative = overdue). A chore never done is due right away.
 function dueIn(chore) {
-  if (!chore.lastDone) return 0;
+  if (chore.freq === "days" || !chore.lastDone) return 0;
   const due = addDays(chore.lastDone, FREQ_DAYS[chore.freq] || 7);
   const diff = Math.round((new Date(due + "T12:00:00") - new Date(todayKey() + "T12:00:00")) / 864e5);
   return diff;
 }
 
 function choreStatus(chore) {
+  if (chore.freq === "days") {
+    const sched = (chore.days || []).map(i => DAY_SHORT[i]).join(", ") || "no days set";
+    if (chore.lastDone === todayKey()) return { cls: "", text: `Done today · ${sched}` };
+    if ((chore.days || []).includes(weekdayIndex(todayKey()))) return { cls: "is-due", text: `Due today · ${sched}` };
+    return { cls: "", text: `Next on ${sched}` };
+  }
   const left = dueIn(chore);
   if (!chore.lastDone) return { cls: "is-due", text: "Not done yet" };
   if (left < 0) return { cls: "is-overdue", text: `${-left} day${-left === 1 ? "" : "s"} overdue` };
@@ -132,12 +146,15 @@ function choreModal(chore = null) {
     fields: [
       { name: "title", label: "Chore", value: chore?.title || "", full: true, placeholder: "e.g. Change HVAC filter" },
       { name: "freq", label: "How often", type: "select", options: CHORE_FREQUENCIES.map(([k]) => k), value: chore?.freq || "weekly" },
+      { name: "days", label: "Which days (for \"Certain days\")", type: "weekdays", value: chore?.days || [] },
       { name: "lastDone", label: "Last done", type: "date", value: chore?.lastDone || "", required: false, hint: "Leave blank if it's not been done yet." }
     ],
     onSubmit: values => {
       const title = String(values.title || "").trim();
       if (!title) { ctx.showToast("Name the chore first."); return; }
-      const rec = { title, freq: values.freq, lastDone: values.lastDone || "" };
+      const days = [0, 1, 2, 3, 4, 5, 6].filter(i => values[`days_${i}`]);
+      if (values.freq === "days" && !days.length) { ctx.showToast("Pick at least one day."); return; }
+      const rec = { title, freq: values.freq, lastDone: values.lastDone || "", days: values.freq === "days" ? days : [] };
       if (editing) Object.assign(chore, rec); else data.chores.push({ id: uid("chore"), ...rec });
       ctx.closeModal(); changed();
     }

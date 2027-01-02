@@ -3602,3 +3602,22 @@ body.embed-open main#main-content{padding-bottom:12px}
 
 .chore-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
 @media (max-width: 700px) { .chore-cols { grid-template-columns: minmax(0, 1fr); } }
+
+/* Workout planner: saved workouts, repeats, exercise picker, phone day-by-day */
+.hp-library { display: grid; gap: 10px; margin: 4px 0 16px; }
+.hp-lib-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hp-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.hp-chip { border: 0.5px solid var(--border-strong); background: var(--surface-2); border-radius: var(--radius); padding: 6px 12px; font: inherit; font-size: 14px; color: var(--text-primary); cursor: pointer; }
+.hp-chip small { color: var(--text-muted); }
+.hp-reps { display: grid; gap: 6px; }
+.hp-rep { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; color: var(--text-secondary); }
+.tpl-builder { display: grid; gap: 8px; }
+.tpl-add { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.tpl-list { display: grid; gap: 6px; }
+.tpl-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 0.7fr) minmax(0, 0.7fr) minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.tpl-row strong { font-size: 14px; font-weight: 500; }
+@media (max-width: 600px) {
+  .tpl-add, .tpl-row { grid-template-columns: minmax(0, 1fr); }
+  .hp-grid { grid-template-columns: none; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; }
+  .hp-grid > .hp-day { flex: 0 0 100%; scroll-snap-align: start; }
+}

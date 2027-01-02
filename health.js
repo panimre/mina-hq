@@ -12,9 +12,12 @@ const dayName = k => parse(k).toLocaleDateString("en-US", { weekday: "short" });
 const uid = p => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 const WORKOUT_TYPES = ["Strength", "Cardio", "HIIT", "Walk", "Yoga / Pilates", "Stretch / Mobility", "Class", "Sport", "Rest day", "Other"];
 const SLOTS = [["b", "Breakfast"], ["l", "Lunch"], ["d", "Dinner"], ["s", "Snacks"]];
+const WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const BUILTIN_EXERCISES = ["Back squat", "Front squat", "Goblet squat", "Romanian deadlift", "Deadlift", "Hip thrust", "Glute bridge", "Lunge", "Split squat", "Step-up", "Leg press", "Leg curl", "Leg extension", "Calf raise", "Bench press", "Incline dumbbell press", "Push-up", "Overhead press", "Dumbbell shoulder press", "Lateral raise", "Pull-up", "Lat pulldown", "Seated cable row", "Dumbbell row", "Bicep curl", "Tricep pushdown", "Overhead triceps extension", "Plank", "Dead bug", "Side plank", "Crunch", "Russian twist", "Hanging leg raise", "Burpee", "Jump rope", "Mountain climber", "Kettlebell swing", "Farmer's carry", "Rowing machine", "Treadmill run", "Stationary bike", "Elliptical", "Outdoor walk", "Yoga flow", "Hip flexor stretch", "Hamstring stretch"];
+let tplPicked = [];
 
 let ctx = { render: () => {}, openModal: () => {}, closeModal: () => {}, showToast: () => {}, onChange: () => {}, burstAt: () => {} };
-let fitness = { goal: { workouts: 4, minutes: 150 }, days: {} };
+let fitness = { goal: { workouts: 4, minutes: 150 }, days: {}, templates: [], repeats: [], myExercises: [] };
 let nutrition = { days: {}, saved: [], grocery: {}, pantry: [] };
 let pantryFilter = "all";
 const PANTRY_CATS = ["Produce", "Dairy & eggs", "Meat & seafood", "Bread & grains", "Pantry staples", "Spices & sauces", "Frozen", "Snacks", "Drinks", "Household", "Other"];
@@ -29,7 +32,7 @@ function blankDay() { return { type: "", time: "", mins: "", notes: "", done: fa
 
 function applyDoc(which, doc) {
   const d = doc?.data || null;
-  if (which === "fitness" && d) fitness = { goal: { workouts: 4, minutes: 150, ...(d.goal || {}) }, days: d.days || {} };
+  if (which === "fitness" && d) fitness = { goal: { workouts: 4, minutes: 150, ...(d.goal || {}) }, days: d.days || {}, templates: d.templates || [], repeats: d.repeats || [], myExercises: d.myExercises || [] };
   if (which === "nutrition" && d) nutrition = { days: d.days || {}, saved: d.saved || [], grocery: d.grocery || {}, pantry: Array.isArray(d.pantry) ? d.pantry : [] };
   remoteAt[which] = doc?.updated_at || remoteAt[which];
 }
@@ -77,9 +80,23 @@ function persist(which) {
 }
 
 // ---------- Public data for Today / Week / snapshot / print ----------
+const tplById = id => (fitness.templates || []).find(t => t.id === id);
+function templateToDay(t) {
+  return { type: t.type || "", title: t.name, time: "", mins: t.mins || "", notes: t.notes || "", done: false, exercises: (t.exercises || []).map(x => ({ ...x })) };
+}
+// A saved workout that repeats on this date's weekday (Mon = 0 … Sun = 6).
+function repeatTemplateFor(key) {
+  const wd = (parse(key).getDay() + 6) % 7;
+  const rep = (fitness.repeats || []).find(r => (r.days || []).includes(wd) && tplById(r.templateId));
+  return rep ? tplById(rep.templateId) : null;
+}
+// The workout for a date: a saved day, or a repeat that fills it in (unless the day was cleared).
 export function workoutOn(key) {
   const d = fitness.days[key];
-  return d && (d.type || d.notes || (d.exercises || []).length) ? d : null;
+  if (d?.skip) return null;
+  if (d && (d.type || d.notes || (d.exercises || []).length)) return d;
+  const t = repeatTemplateFor(key);
+  return t ? { ...templateToDay(t), virtual: true } : null;
 }
 export function mealsOn(key) {
   const d = nutrition.days[key];
@@ -87,10 +104,14 @@ export function mealsOn(key) {
 }
 export function workoutLabel(d) {
   if (!d) return "";
-  return `${d.type || "Workout"}${d.mins ? ` · ${d.mins} min` : ""}`;
+  return `${d.title || d.type || "Workout"}${d.mins ? ` · ${d.mins} min` : ""}`;
 }
 export function toggleWorkoutDone(key) {
-  const d = fitness.days[key]; if (!d) return false;
+  if (!fitness.days[key] || fitness.days[key].skip) {
+    const v = workoutOn(key); if (!v) return false;
+    const { virtual, ...saved } = v; fitness.days[key] = saved;
+  }
+  const d = fitness.days[key];
   d.done = !d.done; persist("fitness"); return d.done;
 }
 export function healthWeekData(start) {
@@ -121,14 +142,28 @@ function weekHeader(kind) {
 }
 
 // ---------- Fitness ----------
+function dayList(days) { return [...(days || [])].sort((x, y) => x - y).map(i => WEEKDAY_SHORT[i]).join(", "); }
+
+function libraryHtml() {
+  const tpls = fitness.templates || [];
+  const chips = tpls.map(t => `<button class="hp-chip" data-h="tpl-edit" data-id="${esc(t.id)}" type="button">${esc(t.name)}${t.mins ? ` <small>${esc(t.mins)} min</small>` : ""}</button>`).join("");
+  const reps = (fitness.repeats || []).filter(r => tplById(r.templateId)).map(r => `<div class="hp-rep"><span><b>${esc(tplById(r.templateId).name)}</b> · repeats ${esc(dayList(r.days))}</span><button class="hm-link" data-h="rep-edit" data-id="${esc(r.id)}" type="button">Edit</button></div>`).join("");
+  return `<div class="hp-library">
+    <div class="hp-lib-head"><p class="section-kicker">MY WORKOUTS</p>
+      <div class="inline-actions"><button class="btn btn-soft btn-small" data-h="rep-add" type="button">↻ Repeat weekly</button><button class="btn btn-primary btn-small" data-h="tpl-new" type="button">＋ New workout</button></div></div>
+    <div class="hp-chips">${chips || `<p class="hm-hint">Save a workout once, then drop it onto any day or repeat it every week.</p>`}</div>
+    ${reps ? `<div class="hp-reps">${reps}</div>` : ""}
+  </div>`;
+}
+
 export function renderFitness() {
   const start = healthWeekStart();
   const today = keyOf(new Date());
   const days = Array.from({ length: 7 }, (_, i) => shift(start, i));
   let doneCount = 0, mins = 0, planned = 0;
   const cols = days.map(k => {
-    const d = fitness.days[k];
-    const has = d && (d.type || d.notes || (d.exercises || []).length);
+    const d = workoutOn(k);
+    const has = Boolean(d);
     if (has && d.type !== "Rest day") planned++;
     if (has && d.done && d.type !== "Rest day") { doneCount++; mins += Number(d.mins) || 0; }
     const ex = has ? (d.exercises || []).map(x => `<li>${esc(x.name)}${x.sets || x.reps ? ` <small>${esc(x.sets || "")}${x.sets && x.reps ? "×" : ""}${esc(x.reps || "")}${x.weight ? ` @ ${esc(x.weight)}` : ""}</small>` : ""}</li>`).join("") : "";
@@ -136,8 +171,8 @@ export function renderFitness() {
       <div class="hp-day-head"><span>${esc(dayName(k))}</span><strong>${parse(k).getDate()}</strong>
         ${has && d.type !== "Rest day" ? `<button class="milestone-check sm ${d.done ? "checked" : ""}" data-h="fit-done" data-day="${k}" type="button" aria-label="Mark workout done">${d.done ? "✓" : ""}</button>` : ""}</div>
       ${has ? `<button class="hp-plan" data-h="fit-edit" data-day="${k}" type="button">
-          <b>${esc(d.type || "Workout")}</b>
-          <small>${[d.time ? fmtTime(d.time) : "", d.mins ? `${esc(d.mins)} min` : ""].filter(Boolean).join(" · ")}</small>
+          <b>${esc(d.title || d.type || "Workout")}</b>
+          <small>${[d.time ? fmtTime(d.time) : "", d.mins ? `${esc(d.mins)} min` : "", d.virtual ? "↻ repeats" : ""].filter(Boolean).join(" · ")}</small>
           ${ex ? `<ul class="hp-ex">${ex}</ul>` : ""}
           ${d.notes ? `<em>${esc(d.notes)}</em>` : ""}
         </button>` : `<button class="hp-empty" data-h="fit-edit" data-day="${k}" type="button">＋ Plan</button>`}
@@ -148,6 +183,7 @@ export function renderFitness() {
   const pctM = g.minutes ? Math.min(100, Math.round(mins / g.minutes * 100)) : 0;
   return `<section class="content-card hp-card" style="margin-top:18px">
     <div class="card-header"><div><p class="section-kicker">WORKOUT PLANNER</p><h3 class="card-title">Plan your training week</h3></div><button class="btn btn-soft btn-small" data-h="fit-goal" type="button">Weekly goal</button></div>
+    ${libraryHtml()}
     ${weekHeader("fitness")}
     <div class="hp-grid">${cols}</div>
     <div class="hp-totals">
@@ -175,12 +211,15 @@ function parseExercises(text) {
 }
 
 function fitnessModal(k) {
-  const d = fitness.days[k] || blankDay();
+  const saved = workoutOn(k);
+  const d = saved || blankDay();
+  const tpls = fitness.templates || [];
   ctx.openModal({
     title: `${parse(k).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })} workout`,
     kicker: "FITNESS",
     submitLabel: "Save workout",
     fields: [
+      { name: "template", label: "Start from a saved workout", type: "select", options: ["", ...tpls.map(t => t.name)], value: "", required: false },
       { name: "type", label: "Workout type", type: "select", options: ["", ...WORKOUT_TYPES], value: d.type || "", required: false },
       { name: "time", label: "Time (optional)", type: "time", value: d.time || "", required: false },
       { name: "mins", label: "Minutes", type: "number", min: 0, max: 600, value: d.mins || "", required: false },
@@ -188,12 +227,92 @@ function fitnessModal(k) {
       { name: "notes", label: "Notes (optional)", type: "textarea", value: d.notes || "", full: true, required: false }
     ],
     onSubmit: values => {
-      const rec = { ...d, type: values.type, time: values.time, mins: values.mins, notes: (values.notes || "").trim(), exercises: parseExercises(values.exercises) };
-      if (!rec.type && !rec.notes && !rec.exercises.length) delete fitness.days[k]; else fitness.days[k] = rec;
+      const { virtual, done, ...base } = d;
+      let rec = { ...base, type: values.type, time: values.time, mins: values.mins, notes: (values.notes || "").trim(), exercises: parseExercises(values.exercises), done: Boolean(done) };
+      const chosen = tpls.find(t => t.name === values.template);
+      if (chosen) rec = { ...rec, ...templateToDay(chosen), done: Boolean(done) };
+      if (!rec.type && !rec.notes && !rec.exercises.length) {
+        if (repeatTemplateFor(k)) fitness.days[k] = { skip: true }; else delete fitness.days[k];
+      } else fitness.days[k] = rec;
       persist("fitness"); ctx.closeModal(); ctx.render();
     }
   });
-  if (fitness.days[k]) addDelete(() => { delete fitness.days[k]; persist("fitness"); ctx.closeModal(); ctx.render(); }, "Clear this day");
+  if (fitness.days[k] || repeatTemplateFor(k)) addDelete(() => {
+    if (repeatTemplateFor(k)) fitness.days[k] = { skip: true }; else delete fitness.days[k];
+    persist("fitness"); ctx.closeModal(); ctx.render();
+  }, "Clear this day");
+}
+
+function builderHtml() {
+  const mine = (fitness.myExercises || []).filter(n => !BUILTIN_EXERCISES.includes(n));
+  const opts = (mine.length ? `<optgroup label="My exercises">${mine.map(n => `<option>${esc(n)}</option>`).join("")}</optgroup>` : "")
+    + `<optgroup label="Library">${BUILTIN_EXERCISES.map(n => `<option>${esc(n)}</option>`).join("")}</optgroup>`;
+  const rows = tplPicked.map((x, i) => `<div class="tpl-row">
+      <strong>${esc(x.name)}</strong>
+      <input class="text-control" placeholder="Sets" value="${esc(x.sets || "")}" data-tpl-i="${i}" data-tpl-f="sets" aria-label="Sets for ${esc(x.name)}" />
+      <input class="text-control" placeholder="Reps" value="${esc(x.reps || "")}" data-tpl-i="${i}" data-tpl-f="reps" aria-label="Reps for ${esc(x.name)}" />
+      <input class="text-control" placeholder="Weight" value="${esc(x.weight || "")}" data-tpl-i="${i}" data-tpl-f="weight" aria-label="Weight for ${esc(x.name)}" />
+      <button class="icon-text-button" data-h="tpl-ex-del" data-i="${i}" type="button" aria-label="Remove ${esc(x.name)}">✕</button>
+    </div>`).join("");
+  return `<div class="form-group full tpl-builder" id="tpl-builder">
+    <span class="form-label">Exercises</span>
+    <div class="tpl-add">
+      <select class="select-control" id="tpl-pick"><option value="">Choose an exercise…</option>${opts}</select>
+      <input class="text-control" id="tpl-custom" placeholder="Or type a new one" autocomplete="off" />
+      <button class="btn btn-soft btn-small" data-h="tpl-ex-add" type="button">Add</button>
+    </div>
+    <div class="tpl-list">${rows || `<p class="hm-hint">No exercises yet. Pick or type one above.</p>`}</div>
+  </div>`;
+}
+function drawBuilder() { const box = document.getElementById("tpl-builder"); if (box) box.outerHTML = builderHtml(); }
+
+function templateModal(t = null) {
+  tplPicked = (t?.exercises || []).map(x => ({ ...x }));
+  ctx.openModal({
+    title: t ? "Edit workout" : "New workout", kicker: "FITNESS", submitLabel: t ? "Save" : "Save workout",
+    fields: [
+      { name: "name", label: "Workout name", value: t?.name || "", placeholder: "e.g. Leg day", full: true },
+      { name: "type", label: "Type", type: "select", options: ["", ...WORKOUT_TYPES], value: t?.type || "", required: false },
+      { name: "mins", label: "Minutes", type: "number", min: 0, max: 600, value: t?.mins || "", required: false },
+      { name: "notes", label: "Notes (optional)", type: "textarea", value: t?.notes || "", full: true, required: false }
+    ],
+    onSubmit: values => {
+      const name = String(values.name || "").trim();
+      if (!name) { ctx.showToast("Name the workout first."); return; }
+      const rec = { name, type: values.type, mins: values.mins, notes: String(values.notes || "").trim(), exercises: tplPicked.filter(x => x.name) };
+      if (t) Object.assign(t, rec); else fitness.templates.push({ id: uid("tpl"), ...rec });
+      persist("fitness"); ctx.closeModal(); ctx.render();
+    }
+  });
+  const form = document.querySelector("#modal-form");
+  const wrap = document.createElement("div");
+  wrap.innerHTML = builderHtml();
+  const actions = form?.querySelector(".form-actions");
+  if (actions) actions.before(wrap.firstElementChild); else form?.append(wrap.firstElementChild);
+  if (t) addDelete(() => { fitness.templates = fitness.templates.filter(x => x !== t); fitness.repeats = fitness.repeats.filter(r => r.templateId !== t.id); persist("fitness"); ctx.closeModal(); ctx.render(); }, "Delete this workout");
+}
+
+function repeatModal(rep = null) {
+  const tpls = fitness.templates || [];
+  if (!tpls.length) { ctx.showToast("Save a workout first, then repeat it."); return; }
+  const current = rep && tplById(rep.templateId);
+  ctx.openModal({
+    title: rep ? "Edit weekly repeat" : "New weekly repeat", kicker: "FITNESS", submitLabel: "Save repeat",
+    fields: [
+      { name: "template", label: "Saved workout", type: "select", options: tpls.map(t => t.name), value: current?.name || tpls[0].name },
+      { name: "days", label: "Which days", type: "weekdays", value: rep?.days || [] }
+    ],
+    onSubmit: values => {
+      const t = tpls.find(x => x.name === values.template);
+      const days = [0, 1, 2, 3, 4, 5, 6].filter(i => values[`days_${i}`]);
+      if (!t) return;
+      if (!days.length) { ctx.showToast("Pick at least one day."); return; }
+      if (rep) { rep.templateId = t.id; rep.days = days; }
+      else fitness.repeats.push({ id: uid("rep"), templateId: t.id, days });
+      persist("fitness"); ctx.closeModal(); ctx.render();
+    }
+  });
+  if (rep) addDelete(() => { fitness.repeats = fitness.repeats.filter(r => r !== rep); persist("fitness"); ctx.closeModal(); ctx.render(); }, "Remove this repeat");
 }
 
 function addDelete(fn, label) {
@@ -393,11 +512,25 @@ export function mountHealth(context) {
       const src = el.dataset.kind === "fitness" ? fitness.days : nutrition.days;
       for (let i = 0; i < 7; i++) {
         const from = src[shift(start, i - 7)], to = shift(start, i);
-        if (from && !src[to]) { src[to] = JSON.parse(JSON.stringify({ ...from, done: false })); n++; }
+        if (from && !from.skip && !src[to]) { src[to] = JSON.parse(JSON.stringify({ ...from, done: false })); n++; }
       }
       persist(el.dataset.kind); ctx.showToast(n ? `Copied ${n} day${n === 1 ? "" : "s"} from last week` : "Nothing to copy (or those days are already planned)"); ctx.render(); return;
     }
     if (h === "fit-edit") { fitnessModal(el.dataset.day); return; }
+    if (h === "tpl-new") { templateModal(); return; }
+    if (h === "tpl-edit") { const t = tplById(el.dataset.id); if (t) templateModal(t); return; }
+    if (h === "rep-add") { repeatModal(); return; }
+    if (h === "rep-edit") { repeatModal((fitness.repeats || []).find(r => r.id === el.dataset.id)); return; }
+    if (h === "tpl-ex-add") {
+      const custom = (document.getElementById("tpl-custom")?.value || "").trim();
+      const pick = document.getElementById("tpl-pick")?.value || "";
+      const name = custom || pick;
+      if (!name) return;
+      if (!BUILTIN_EXERCISES.includes(name) && !(fitness.myExercises || []).includes(name)) { fitness.myExercises.push(name); persist("fitness"); }
+      tplPicked.push({ name, sets: "", reps: "", weight: "" });
+      drawBuilder(); return;
+    }
+    if (h === "tpl-ex-del") { tplPicked.splice(Number(el.dataset.i), 1); drawBuilder(); return; }
     if (h === "fit-done") { const done = toggleWorkoutDone(el.dataset.day); if (done) ctx.burstAt(el); ctx.render(); return; }
     if (h === "fit-goal") {
       ctx.openModal({ title: "Weekly fitness goal", kicker: "FITNESS", submitLabel: "Save", fields: [
@@ -418,6 +551,10 @@ export function mountHealth(context) {
     if (h === "pantry-starter") { STARTER_PANTRY.forEach(([name, cat]) => nutrition.pantry.push({ id: uid("p"), name, cat, status: "in" })); persist("nutrition"); ctx.showToast("Starter pantry added. Remove anything you don't keep."); ctx.render(); return; }
     if (h === "groc-clear") { const s = healthWeekStart(); nutrition.grocery[s] = (nutrition.grocery[s] || []).filter(i => !i.done); persist("nutrition"); ctx.render(); return; }
     if (h === "groc-del") { const s = healthWeekStart(); nutrition.grocery[s] = (nutrition.grocery[s] || []).filter(i => i.id !== el.dataset.id); persist("nutrition"); ctx.render(); return; }
+  });
+  document.addEventListener("input", event => {
+    const t = event.target;
+    if (t.dataset.tplI !== undefined && tplPicked[Number(t.dataset.tplI)]) tplPicked[Number(t.dataset.tplI)][t.dataset.tplF] = t.value;
   });
   document.addEventListener("change", event => {
     const t = event.target;

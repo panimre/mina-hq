@@ -4,7 +4,7 @@ import { initNav, renderFavs, openFor, setBadges } from "./nav.js";
 import { mountReflect, renderReflectPage, reflectPrintParts, reflectPrintHtml, stepMonthKey } from "./reflect.js";
 import { mountPrint, openPrint } from "./print.js";
 import { erminaHtml, loadErmina, refreshErmina, mountErmina } from "./ermina.js";
-import { homeHtml, loadHome, refreshHome, mountHome, homeData, toggleDailyChore } from "./home.js";
+import { homeHtml, loadHome, refreshHome, mountHome, toggleDailyChore, dailyChoresOn } from "./home.js";
 import { listsPageHtml, loadLists, refreshLists, mountLists, allLists } from "./lists.js";
 import { travelHtml, loadTravel, refreshTravel, mountTravel, allTrips } from "./travel.js";
 import { loadHealth, refreshHealth, mountHealth, renderFitness, renderNutrition, workoutOn, mealsOn, workoutLabel, toggleWorkoutDone, healthWeekData, healthWeekStart, HEALTH_SLOTS, fmtWorkoutTime } from "./health.js";
@@ -1625,7 +1625,7 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
     const block = (title, icon, inner, extra = "") => `<div class="day-src"><h4>${icon} ${title}${extra}</h4>${inner}</div>`;
     const cards = {
       chores: () => {
-        const daily = homeData().chores.filter(c => c.freq === "daily");
+        const daily = dailyChoresOn(key);
         const doneDaily = daily.filter(c => c.lastDone === key).length;
         const items = rec.checklist.map(it => `
           <div class="step-item ${it.done ? "done" : ""}">
@@ -1641,8 +1641,8 @@ import { mountNotebooks, renderNotebooks, migrateNotebooks, resetNotebookView } 
                 <div class="step-list">${daily.length ? daily.map(c => `
                   <div class="step-item ${c.lastDone === key ? "done" : ""}">
                     <button class="milestone-check ${c.lastDone === key ? "checked" : ""}" data-action="dchore-toggle" data-id="${e(c.id)}" type="button" aria-label="${e(c.title)}">${c.lastDone === key ? "✓" : ""}</button>
-                    <div class="step-copy"><strong>${e(c.title)}</strong></div>
-                  </div>`).join("") : `<p class="day-empty">No daily chores yet. Add them on Home.</p>`}</div>
+                    <div class="step-copy"><strong>${e(c.title)}</strong>${c.freq === "days" ? `<span>${e((c.days || []).map(i => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][i]).join(", "))}</span>` : ""}</div>
+                  </div>`).join("") : `<p class="day-empty">No chores for today. Add them on Home.</p>`}</div>
               </div>
               <div>
                 <p class="section-kicker">CHECKLIST · ${rec.checklist.filter(it => it.done).length}/${rec.checklist.length}</p>
